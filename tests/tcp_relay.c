@@ -130,6 +130,28 @@ int main(void) {
     pump(2500);
     assert(tcp_route(a,a->peers)==b->my_id4);
 
+    /* Upgrade an existing relayed session and fall back without renegotiating. */
+    char spec[160];
+    snprintf(spec,sizeof(spec),"accept|%s|127.0.0.1|1|0",a->node_pk_hex);
+    d->stream=stream_parse(spec);
+    assert(d->stream);
+    ((struct sockaddr_in *)&d->stream->address)->sin_port=0;
+    pump(100);
+    assert(!getsockname(d->stream->listener,(struct sockaddr *)&addr,&length));
+    snprintf(spec,sizeof(spec),"dial|%s|127.0.0.1|%u|0",d->node_pk_hex,ntohs(addr.sin_port));
+    a->stream=stream_parse(spec);
+    pump(700);
+    assert(orb_tcp_path(a,a->peers) && orb_tcp_path(d,d->peers));
+    uint64_t before=b->relay_engine.total_relayed_pkts;
+    echo(a,a->peers); pump(300);
+    assert(a->virt_echo_replies_rx==3 && b->relay_engine.total_relayed_pkts==before);
+    stream_reset(d->stream); free(d->stream); d->stream=NULL;
+    pump(200);
+    assert(!orb_tcp_path(a,a->peers));
+    echo(a,a->peers); pump(300);
+    assert(a->virt_echo_replies_rx==4 && b->relay_engine.total_relayed_pkts>before);
+    stream_reset(a->stream); free(a->stream); a->stream=NULL;
+
     assert(orb_direct_open(&a->direct,0,true) && orb_direct_open(&d->direct,0,true));
     a->peers->direct_addr = endpoint(d->direct.bound_port);
     d->peers->direct_addr = endpoint(a->direct.bound_port);
@@ -140,7 +162,7 @@ int main(void) {
     uint64_t relayed = b->relay_engine.total_relayed_pkts;
     echo(a,a->peers); echo(d,d->peers);
     pump(400);
-    assert(a->virt_echo_replies_rx == 3 && d->virt_echo_replies_rx == 3);
+    assert(a->virt_echo_replies_rx == 5 && d->virt_echo_replies_rx == 3);
     assert(b->relay_engine.total_relayed_pkts == relayed);
 
     b->state.members[1].revoked = true;

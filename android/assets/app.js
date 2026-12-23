@@ -403,6 +403,26 @@ function tcpValid(ip, port) {
   return parts.length === 4 && parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && +p <= 255)
     && +parts[0] > 0 && +parts[0] < 224 && /^\d{1,5}$/.test(port) && +port > 0 && +port <= 65535;
 }
+function directCard(){
+ const c=s.tcpRelay?.direct;
+ if(!c)return '';
+ const state=tcpLabels[c.error]||(c.state==='ready'?'已认证':c.state==='starting'?'连接中':tcpLabels[c.state]||tcpLabels.off);
+ return card(row('directSettings',ico('Zap'),'TCP · 直连 IPv4 / IPv6',
+  (c.mode==='sim'?'同时打开 · ':c.mode==='dial'?'连接对端 · ':'')+state,toggle(c.mode!=='off')));
+}
+function directSettings(){
+ const c=s.tcpRelay?.direct;
+ if(!c||!s.running)return;
+ const [,key,ip,port,local]=(c.candidate||'').split('|');
+ const peers=c.peers.map(p=>'<option value="'+esc(p.key)+'" '+(p.key===key?'selected':'')+'>'+esc(p.name)+' · '+esc(p.key.slice(0,8))+'</option>').join('');
+ sheet('TCP · 直连','<p>同时打开需要双方同步尝试。请使用独立的 TCP 端口。</p>'+
+  (peers?'<select id="directKey">'+peers+'</select><p><label>对端地址 IPv4 / IPv6 <input id="directIp" value="'+esc(ip||'')+'"></label></p>'+
+   '<label>端口 <input id="directPort" inputmode="numeric" value="'+esc(port||'')+'"></label>'+
+   btn('directDial','连接对端','btn')+
+   '<p><label>本机源端口 <input id="directLocal" inputmode="numeric" value="'+esc(+local||'')+'"></label></p>'+
+   btn('directSim','同时打开','btn'):'')+
+  (c.mode!=='off'?btn('directOff','关闭直连','item'):''));
+}
 function tcpCard(){
  const c=s.tcpRelay;
  if(!c)return '';
@@ -428,7 +448,7 @@ let modes=['离线','局域网直连','公网直连','中转','直连路径未�
 let peers=s.rows.filter(p=>p.mode>0);
 let map=peers.slice(0,5).map((p,i)=>{let a=i*6.283/Math.min(peers.length,5),x=145+107*Math.cos(a),y=65+46*Math.sin(a);
 return '<line x1="145" y1="65" x2="'+x+'" y2="'+y+'" stroke="#69cfbd" '+(p.mode===3?'stroke-dasharray="5 4"':'')+'/><circle cx="'+x+'" cy="'+y+'" r="18" fill="#245961" stroke="#87dbcc"/><text text-anchor="middle" x="'+x+'" y="'+(y+4)+'" fill="white" font-size="11">.'+esc(p.ip.split('.').pop())+'</text>'}).join('');
-return appTop('OrbNet 组网')+'<div class="hero pad"><div class="spread"><b>'+esc(s.state)+'</b>'+btn(s.running?'stop':'join',I('Power'),'icon')+'</div><svg width="100%" height="138" viewBox="0 0 290 130"><ellipse cx="145" cy="65" rx="110" ry="46" fill="none" stroke="#37616a"/>'+map+'<circle cx="145" cy="65" r="22" fill="#69e2cb"/><text x="145" y="69" text-anchor="middle" font-size="12">本机</text></svg><div class="spread">'+peers.length+' 台在线'+btn(s.running?'stop':'join',s.running?'断开':s.known?'重新连接 →':'加入网络 →')+'</div></div>'+(s.running?head('实验功能')+card(row('alternate',ico('Zap'),'备用端口 · IPv4 UDP',s.alternateError?'实验设置保存失败':s.alternate===3?'正在使用备用端口':s.alternate===2?'正在验证备用路径':'直连多次失败时尝试另一个端口',toggle(!!s.alternate)))+tcpCard():'')+(s.running&&!s.vpn?card(row('trial',ico('Zap'),s.trial?'停止 Clash UDP 测试':'测试 Clash UDP','仅组网公网 UDP · 最多 5 分钟',toggle(!!s.trial))):'')+head('设备列表')+card(s.rows.map((p,i)=>row('peer'+i,ico('Monitor'),esc(p.name),esc(p.ip)+' · '+(p.ipv6&&p.mode===2?'IPv6 直连':modes[p.mode]||'未知'))).join('')||'<div class="pad muted">'+(s.known?'已保存网络身份，点上方按钮即可重连。':'首次连接请使用邀请码。')+'</div>')+head('流量范围')+card(vpn())+'<p class="muted">默认应用内组网无需 VPN 权限。仅开启整机 VPN 后会请求系统授权，可能替换其他 VPN。</p>'}
+return appTop('OrbNet 组网')+'<div class="hero pad"><div class="spread"><b>'+esc(s.state)+'</b>'+btn(s.running?'stop':'join',I('Power'),'icon')+'</div><svg width="100%" height="138" viewBox="0 0 290 130"><ellipse cx="145" cy="65" rx="110" ry="46" fill="none" stroke="#37616a"/>'+map+'<circle cx="145" cy="65" r="22" fill="#69e2cb"/><text x="145" y="69" text-anchor="middle" font-size="12">本机</text></svg><div class="spread">'+peers.length+' 台在线'+btn(s.running?'stop':'join',s.running?'断开':s.known?'重新连接 →':'加入网络 →')+'</div></div>'+(s.running?head('实验功能')+card(row('alternate',ico('Zap'),'备用端口 · IPv4 UDP',s.alternateError?'实验设置保存失败':s.alternate===3?'正在使用备用端口':s.alternate===2?'正在验证备用路径':'直连多次失败时尝试另一个端口',toggle(!!s.alternate)))+tcpCard()+directCard():'')+(s.running&&!s.vpn?card(row('trial',ico('Zap'),s.trial?'停止 Clash UDP 测试':'测试 Clash UDP','仅组网公网 UDP · 最多 5 分钟',toggle(!!s.trial))):'')+head('设备列表')+card(s.rows.map((p,i)=>row('peer'+i,ico('Monitor'),esc(p.name),esc(p.ip)+' · '+(p.tcp_path?esc(p.tcp_path)+' 直连':p.ipv6&&p.mode===2?'IPv6 直连':modes[p.mode]||'未知'))).join('')||'<div class="pad muted">'+(s.known?'已保存网络身份，点上方按钮即可重连。':'首次连接请使用邀请码。')+'</div>')+head('流量范围')+card(vpn())+'<p class="muted">默认应用内组网无需 VPN 权限。仅开启整机 VPN 后会请求系统授权，可能替换其他 VPN。</p>'}
 function groupsView(){
  if(!s.groups?.length)return '';
  return head('策略组',s.proxy===-2?'direct':'rules',s.proxy===-2?'关闭规则':'开启规则')+
@@ -603,6 +623,18 @@ if(a.startsWith('entry')){
  note('正在打开…');return act('viewMedia',JSON.stringify({id:n,revision:library.revision}))
 }
 if(a.startsWith('picture')){closeSheet();note('正在加载图片…');return act('viewMedia',JSON.stringify({id:n}))}
+if(a==='directSettings')return directSettings();
+if(['directDial','directSim','directOff'].includes(a)){
+ if(!s.running||!s.tcpRelay?.direct)return closeSheet();
+ const req={direct:true,mode:'off'};
+ if(a!=='directOff'){
+  const read=id=>document.getElementById('direct'+id).value.trim();
+  Object.assign(req,{mode:a==='directDial'?'dial':'sim',key:read('Key'),ip:read('Ip'),port:Number(read('Port')),local:Number(read('Local'))});
+  const valid=p=>Number.isInteger(p)&&p>0&&p<=65535;
+  if(!req.ip||!valid(req.port)||(req.mode==='sim'&&!valid(req.local)))return note(tcpLabels.invalid);
+ }
+ closeSheet();return act('tcpRelay',JSON.stringify(req));
+}
 if(a==='tcpSettings')return tcpSettings();
 if(a==='tcpSave'||a==='tcpOff'){
  if(!s.running||!s.tcpRelay||s.tcpRelay.environment)return closeSheet();

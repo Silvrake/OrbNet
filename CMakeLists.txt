@@ -89,3 +89,13 @@ if(WIN32)
         target_link_options(orbnetd PRIVATE -static -static-libgcc -Wl,--stack,8388608 -s)
     endif()
 endif()
+
+# Linux loopback test includes node.c and rdv.c to drive private event-loop state.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(TCP_TEST_SOURCES ${ORBNET_CORE_SOURCES})
+    list(REMOVE_ITEM TCP_TEST_SOURCES src/node.c src/rdv.c)
+    add_executable(tcp_direct_test EXCLUDE_FROM_ALL tests/tcp_direct.c ${TCP_TEST_SOURCES})
+    target_compile_options(tcp_direct_test PRIVATE -UNDEBUG)
+    target_link_libraries(tcp_direct_test PRIVATE pthread)
+    set_target_properties(tcp_direct_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+endif()

@@ -126,6 +126,7 @@ orb_link_mode_t orb_node_peer_link_mode(const orb_node_t *node, const orb_peer_c
     if (pc->direct_verified && pc->has_direct_addr) {
         return direct_link_mode(node, pc);
     }
+    if (orb_tcp_path(node,pc)) return LINK_DIRECT_UNKNOWN;
     if (pc->relay_via_id4 != 0) return LINK_RELAYED;
     return LINK_OFFLINE;
 }
@@ -779,6 +780,9 @@ static bool load_node_config(orb_node_t *node) {
     const cJSON *caps  = cJSON_GetObjectItemCaseSensitive(root, "caps");
     const cJSON *rdv   = cJSON_GetObjectItemCaseSensitive(root, "rdv");
     const cJSON *alt = cJSON_GetObjectItemCaseSensitive(root, "experimental_alt_ipv4");
+    const cJSON *stream = cJSON_GetObjectItemCaseSensitive(root,"experimental_direct");
+    if (cJSON_IsString(stream) && strlen(stream->valuestring)<sizeof(node->stream_saved))
+        strcpy(node->stream_saved,stream->valuestring);
     const cJSON *tcp = cJSON_GetObjectItemCaseSensitive(root, "experimental_tcp");
     if (cJSON_IsString(tcp) && strlen(tcp->valuestring)<sizeof(node->tcp_saved))
         strcpy(node->tcp_saved,tcp->valuestring);
@@ -850,6 +854,7 @@ bool orb_node_save_config(const orb_node_t *node) {
     if (!node) return false;
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "net", node->joined ? node->state.net_root_pk_hex : "");
+    if (*node->stream_saved) cJSON_AddStringToObject(root,"experimental_direct",node->stream_saved);
     if (*node->tcp_saved)
         cJSON_AddStringToObject(root,"experimental_tcp",node->tcp_saved);
     if (node->alternate_configured)
@@ -899,6 +904,7 @@ bool orb_node_save_config(const orb_node_t *node) {
 }
 
 static bool tcp_queue_relay(orb_node_t *, const uint8_t *, size_t);
+static bool stream_send(orb_node_t *,orb_peer_conn_t *,const uint8_t *,size_t);
 static void tcp_start_config(orb_node_t *);
 static uint32_t tcp_route(orb_node_t *, const orb_peer_conn_t *);
 static bool tcp_send(orb_node_t *, orb_peer_conn_t *, const uint8_t *, size_t);
@@ -1275,9 +1281,17 @@ static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
     if (!force_relay && !pc->sim_block_direct && node->state.settings.allow_direct &&
         pc->direct_verified && pc->has_direct_addr) {
         pc->tx_bytes += wire_len;
-        return send_active(node, pc, wire_pkt, wire_len, NULL);
+        if (send_active(node, pc, wire_pkt, wire_len, NULL)) return true;
+        pc->tx_bytes-=wire_len;
+        if (node->stream && stream_send(node,pc,wire_pkt,wire_len)) {
+            pc->direct_verified=false;
+            pc->next_direct_retry_ms=orb_now_ms()+3000;
+            return true;
+        }
+        return false;
     }
 
+    if (stream_send(node,pc,wire_pkt,wire_len)) return true;
     /* Fall back to End-to-End Encrypted Relay via R (Section 11) */
     if (pc->relay_via_id4 == 0) {
         pc->relay_via_id4 = pick_best_relay_for(node, pc);
@@ -1374,6 +1388,8 @@ static void node_initiate_handshake(orb_node_t *node, orb_peer_conn_t *pc, bool 
     pc->last_punch_ms = now;
 
     size_t total_len = 5 + (size_t)n;
+    /* Race one transcript so a slower response cannot install different keys. */
+    if (!via_relay && !pc->sess.established) stream_send(node,pc,wire,total_len);
     if (via_relay) {
         send_wire_to_peer(node, pc, wire, total_len, true);
         /* A relay may be reachable without a path to this peer. Race the
@@ -2157,15 +2173,19 @@ static uint32_t rate_key(const packet_source_t *src) {
     return key;
 }
 
-static void process_e2e_packet(orb_node_t *node,
+static void process_bound_packet(orb_node_t *node,
                                const uint8_t *pkt, size_t len,
                                const packet_source_t *direct_from, /* NULL if arrived via Relay Type 5 */
-                               uint32_t relay_via_id4) {
+                               uint32_t relay_via_id4, const uint8_t *bound_key) {
     if (len < 6) return;
     uint64_t now = orb_now_ms();
     uint8_t outer_type = pkt[0];
     uint32_t rx_idx = get_be32_u(pkt + 1);
 
+    if (bound_key && outer_type!=PKT_OUTER_HANDSHAKE1) {
+        orb_peer_conn_t *peer=find_peer_by_local_idx(node,rx_idx);
+        if (!peer || memcmp(peer->node_pk,bound_key,32)) return;
+    }
     bool trial = direct_from && direct_from->alternate && node->alternate.cold;
     orb_peer_conn_t *owner = trial ? alternate_owner(node, now) : NULL;
     if (trial && (!owner || !node->alternate.probe_after_ms ||
@@ -2187,7 +2207,8 @@ static void process_e2e_packet(orb_node_t *node,
         }
 
         /* A trial cannot enroll anyone or change network state. */
-        if (trial && (app_len || memcmp(hs.remote_s, owner->node_pk, 32))) {
+        if ((bound_key && (app_len || memcmp(hs.remote_s,bound_key,32))) ||
+            (trial && (app_len || memcmp(hs.remote_s, owner->node_pk, 32)))) {
             crypto_wipe(&hs, sizeof(hs));
             return;
         }
@@ -2398,7 +2419,7 @@ static void process_e2e_packet(orb_node_t *node,
         }
         pc->direct_fail_count = 0;
         orb_log("INFO", "Session with %.12s... established (%s)", pc->node_pk_hex,
-                direct_from ? "direct" : "relayed");
+                direct_from ? "direct" : bound_key ? "TCP direct" : "relayed");
 
         if (node->rdv_started) orb_rdv_watch_peer(&node->rdv, pc->node_pk, false);
         if (node->caps_pending_sync) node->last_caps_req_ms = 0;
@@ -2511,10 +2532,16 @@ static void schedule_recovery(orb_node_t *node, orb_peer_conn_t *pc, uint64_t no
     }
 }
 
+static void process_e2e_packet(orb_node_t *node,const uint8_t *pkt,size_t len,
+                               const packet_source_t *from,uint32_t via) {
+    process_bound_packet(node,pkt,len,from,via,NULL);
+}
+
 #include "tcp_relay.inc"
 
 void orb_node_invalidate_mapping(orb_node_t *node) {
     tcp_reset(node);
+    stream_reset(node->stream);
     close_alternate(node);
     memset(&node->observed_mapping, 0, sizeof(node->observed_mapping));
     node->mapping_refresh_after_ms = node->recovery_stun_after_ms = 0;
@@ -2738,6 +2765,7 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
 
     /* Independent receive budgets keep trial traffic off the shared socket. */
     drain_udp(node, now_ms, false);
+    stream_step(node,now_ms);
     tcp_step(node, now_ms);
     if (node->mesh_paused) return;
     if (alternate_owner(node, now_ms)) {
@@ -2852,7 +2880,9 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
                         pc->direct_verified = false;
                         pc->relay_via_id4 = pick_best_relay_for(node, pc);
                         pc->next_direct_retry_ms = now_ms;
-                        if (!pc->relay_via_id4 && node->alternate_enabled && alternate_allowed(node, pc) &&
+                        if (orb_tcp_path(node,pc)) {
+                            orb_node_ping_peer(node,pc->node_pk);
+                        } else if (!pc->relay_via_id4 && node->alternate_enabled && alternate_allowed(node, pc) &&
                             alternate_target(node, pc, now_ms)) {
                             /* Keep keys through ordinary retries, subject to the 75s session deadline. */
                             pc->recovery_round = 0;
@@ -3014,6 +3044,10 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
 void orb_node_stop(orb_node_t *node) {
     if (!node) return;
     tcp_reset(node);
+    stream_reset(node->stream);
+    free(node->stream);
+    node->stream=NULL;
+    node->stream_saved[0]=0;
     free(node->tcp);
     node->tcp = NULL;
     orb_gateway_reset(node);
@@ -3302,7 +3336,10 @@ bool orb_node_set_mesh_paused(orb_node_t *node, bool paused) {
         node->mesh_paused = !paused;
         return false;
     }
-    if (paused) tcp_reset(node);
+    if (paused) {
+        tcp_reset(node);
+        stream_reset(node->stream);
+    }
     if (!paused) {
         node_rebuild_routes_and_peers(node);
         return true;
@@ -3338,6 +3375,10 @@ bool orb_node_set_mesh_paused(orb_node_t *node, bool paused) {
 void orb_node_leave_network(orb_node_t *node) {
     if (!node) return;
     tcp_reset(node);
+    stream_reset(node->stream);
+    free(node->stream);
+    node->stream=NULL;
+    node->stream_saved[0]=0;
     node->tcp_saved[0] = 0;
     if (!node->tcp_env) {
         free(node->tcp);

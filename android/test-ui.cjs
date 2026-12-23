@@ -32,8 +32,15 @@ const asset = name => fs.readFileSync(process.argv[2]
    }
   }
   const key='ab'.repeat(32);
-  const tcpRelay={mode:'off',state:'off',relays:[{key,name:'B',vip:'10.0.0.2'}]};
+  const tcpRelay={mode:'off',state:'off',direct:{mode:'off',peers:[{key,name:'B'}]},relays:[{key,name:'B',vip:'10.0.0.2'}]};
   await page.evaluate(tcpRelay=>receive('sync',{...s,tcpRelay}),tcpRelay);
+  await click('directSettings');
+  await page.fill('#directIp','::1');
+  await page.fill('#directPort','45690');
+  await page.fill('#directLocal','45691');
+  await click('directSim');
+  const direct=await page.evaluate(()=>calls.pop());
+  assert.deepEqual(JSON.parse(direct[1]),{mode:'sim',direct:true,key,ip:'::1',port:45690,local:45691});
   await click('tcpSettings');
   await page.fill('#tcpIp','192.0.2.10');
   await page.fill('#tcpPort','65536');

@@ -1392,5 +1392,16 @@
   "两端都须能访问同一中转地址和端口": "Both peers must reach the same relay address and port",
   "保存后立即生效": "Changes take effect immediately",
   "关闭后恢复原有路径": "turning this off restores existing paths",
-  "关闭中转客户端": "Disable relay client"
+  "关闭中转客户端": "Disable relay client",
+  "连接对端": "Connect to peer",
+  "监听本机地址": "Listen on local address",
+  "同时打开": "Simultaneous open",
+  "已认证": "Authenticated",
+  "配置直连": "Configure direct TCP",
+  "关闭直连": "Disable direct TCP",
+  "对端地址": "Peer address",
+  "本机源端口": "Local source port",
+  "允许在指定地址监听": "Allow listening on this address",
+  "同时打开需要双方同步尝试": "Both peers must attempt simultaneous open at the same time",
+  "请使用独立的": "Use a separate"
 }

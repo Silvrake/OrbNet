@@ -10,13 +10,14 @@ const assert = require('node:assert/strict');
       page.setDefaultTimeout(3500);
       const key = 'ab'.repeat(32);
       const calls = [];
-      const tcpRelay = { mode:'off',state:'off',canListen:true,relays:[{key,name:'B',vip:'10.0.0.2'}] };
+      const tcpRelay = { mode:'off',state:'off',direct:{mode:'off',peers:[{key,name:'B'}]},canListen:true,relays:[{key,name:'B',vip:'10.0.0.2'}] };
       await page.route('http://127.0.0.1:41642/**', async route => {
         const req = route.request();
         if (req.method()==='POST') {
           const body=req.postDataJSON();
           calls.push(body);
-          Object.assign(tcpRelay,body,{state:body.mode==='off'?'off':'connected'});
+          if (body.direct) Object.assign(tcpRelay.direct,body);
+          else Object.assign(tcpRelay,body,{state:body.mode==='off'?'off':'connected'});
         }
         await route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:
           req.url().endsWith('/api/status') ? {tcpRelay,alternate_enabled:false} : {ok:true}});
@@ -50,6 +51,15 @@ const assert = require('node:assert/strict');
       await card.locator('form').waitFor({state:'detached'});
       assert.equal(calls[2].mode,'listen');
       assert.equal(calls[2].consent,true);
+      await card.getByRole('button',{name:lang==='zh'?'配置直连':'Configure direct TCP'}).click();
+      await card.locator('form select').first().selectOption('sim');
+      await card.locator('select[name=key]').selectOption(key);
+      await card.locator('[name=ip]').fill('::1');
+      await card.locator('[name=port]').fill('46789');
+      await card.locator('[name=local]').fill('46790');
+      await card.locator('form button').first().click();
+      await card.locator('form').waitFor({state:'detached'});
+      assert.deepEqual(calls[3],{direct:true,mode:'sim',ip:'::1',key,port:46789,local:46790,consent:false});
       await page.close();
     }
     console.log('PASS desktop TCP settings in Chinese and English');

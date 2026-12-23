@@ -267,3 +267,11 @@ cmake --build build_next
 ## License and collaboration
 
 OrbNet’s own code is licensed under [GNU GPL version 3 only](LICENSE) (SPDX-License-Identifier: GPL-3.0-only). Third-party code, assets and separately licensed files retain their notices and terms. Read the [contribution guide](CONTRIBUTING.md) and [third-party notices](THIRD_PARTY_NOTICES.md) before contributing. Report vulnerabilities privately through the [security process](SECURITY.md).
+
+### Experimental direct TCP over IPv4 and IPv6
+
+Direct TCP is off by default under Experiments on desktop and Android. Each device can pin one authorized peer and one numeric address independently of TCP relay settings. Both peers need support. Supply TCP ports separately. UDP candidates and STUN mappings do not establish TCP reachability.
+
+- **Ordinary direct connection**. On desktop, select Listen on local address, specify an interface address and TCP port, confirm consent and save. On the other device, select Connect to peer and enter the reachable address and port. Only the selected member can authenticate. Other hosts may reach the listening interface. OrbNet rejects wildcard binds and leaves firewall rules unchanged. Android only initiates connections and requires the existing VPN socket protection check.
+- **Simultaneous open**. Select this on both devices, enter the opposite TCP endpoint and a local source port on each, then save at the same time. Both peers actively connect without a listener. This requires kernel support and compatible TCP mappings. OrbNet does not discover external TCP mappings or synchronize attempts automatically. Linux loopback was tested. Public NAT traversal and simultaneous open on Windows and Android remain unverified. A connection to a listener is ordinary direct TCP.
+- **Selection and recovery**. A separate Noise IK exchange checks the network, pinned identity and mode version. End-to-end sessions and ACLs still apply. Verified direct UDP takes precedence over authenticated direct TCP, followed by existing relays. Retry delays grow from 1 to 32 seconds and reset after a stable connection. Authenticated in Experiments can mean standby. TCP IPv4 or TCP IPv6 in the device list identifies the selected TCP path. Disabling removes the local candidate. Pausing or revoking authorization closes the connection.

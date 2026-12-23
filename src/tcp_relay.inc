@@ -10,7 +10,7 @@ extern bool orb_android_protect_alternate(int fd);
 enum { TCP_SLOTS = 32, TCP_RECORD = 4096, TCP_READY = 81, TCP_DATA = 82 };
 typedef struct {
     orb_sock_t fd;
-    bool connecting, ready;
+    bool connecting, ready, direct, responder, confirmed, simultaneous;
     uint64_t opened, rx, heartbeat, stalled;
     uint32_t id;
     uint8_t peer_key[32];
@@ -164,14 +164,17 @@ static bool tcp_send(orb_node_t *n, orb_peer_conn_t *p, const uint8_t *wire, siz
 
 static bool tcp_handshake(orb_node_t *n, tcp_link *l, const uint8_t *in, size_t len) {
     uint8_t cap[40]="ORB-TCP1", peer[40], out[512];
+    if (l->direct) memcpy(cap,l->simultaneous ? "ORB-SIM1" : "ORB-DIR1",8);
     memcpy(cap+8,n->state.net_root_pk,32);
+    const uint8_t *key=l->direct ? l->peer_key : n->tcp->key;
     int size;
     if (!in) {
-        size = orb_noise_write_msg1(&l->hs,&n->node_kp,n->tcp->key,1,orb_now_ms(),
+        size = orb_noise_write_msg1(&l->hs,&n->node_kp,key,1,orb_now_ms(),
                                     cap,sizeof(cap),out,sizeof(out));
-    } else if (n->tcp->server) {
+    } else if (l->direct ? l->responder : n->tcp->server) {
         if (orb_noise_read_msg1(&l->hs,&n->node_kp,in,len,peer,sizeof(peer))!=40 ||
             memcmp(peer,cap,40) || !tcp_valid(n,l->hs.remote_s,false)) return false;
+        if (l->direct && memcmp(key,l->hs.remote_s,32)) return false;
         memcpy(l->peer_key,l->hs.remote_s,32);
         l->id = orb_node_id4(l->hs.remote_s);
         if (l->id==n->my_id4) return false;
@@ -179,8 +182,8 @@ static bool tcp_handshake(orb_node_t *n, tcp_link *l, const uint8_t *in, size_t 
     } else {
         if (orb_noise_read_msg2(&l->hs,in,len,peer,sizeof(peer),&l->session)!=40 ||
             memcmp(peer,cap,40)) return false;
-        memcpy(l->peer_key,n->tcp->key,32);
-        l->id = orb_node_id4(n->tcp->key);
+        if (!l->direct) memcpy(l->peer_key,key,32);
+        l->id = orb_node_id4(key);
         l->ready = true;
         return true;
     }
@@ -192,6 +195,16 @@ static bool tcp_receive(orb_node_t *n, tcp_link *l, size_t size, uint64_t now) {
     uint8_t type, buf[TCP_RECORD];
     int count = orb_pkt_open(&l->session,l->input+2,size,&type,buf,sizeof(buf));
     if (count<0) return false;
+    if (l->direct) {
+        if (type==TCP_READY) {
+            if (count!=4 || get_be32_u(buf)!=l->id) return false;
+            l->ready=l->confirmed=true;
+            return true;
+        }
+        if (!l->confirmed || type!=TCP_DATA || count<5) return false;
+        process_bound_packet(n,buf,count,NULL,0,l->peer_key);
+        return true;
+    }
     if (type==TCP_READY) {
         if (n->tcp->server) {
             if (count!=4 || get_be32_u(buf)!=l->id) return false;
@@ -228,7 +241,7 @@ static bool tcp_receive(orb_node_t *n, tcp_link *l, size_t size, uint64_t now) {
 
 static bool tcp_io(orb_node_t *n, tcp_link *l, uint64_t now) {
     if ((!l->ready && now-l->opened>6000) || now-l->rx>15000 ||
-        (l->session.established && !tcp_valid(n,l->peer_key,!n->tcp->server))) return false;
+        (l->session.established && !tcp_valid(n,l->peer_key,!l->direct && !n->tcp->server))) return false;
     if (l->connecting) {
 #ifdef _WIN32
         fd_set write_set, errors;
@@ -249,7 +262,7 @@ static bool tcp_io(orb_node_t *n, tcp_link *l, uint64_t now) {
         socklen_t length=sizeof(error);
 #endif
         if (result<0 || getsockopt(l->fd,SOL_SOCKET,SO_ERROR,(char *)&error,&length) ||
-            error || !tcp_handshake(n,l,NULL,0)) return false;
+            error || (!l->responder && !tcp_handshake(n,l,NULL,0))) return false;
         l->connecting=false;
     }
     for (int j=0; j<32; j++) {
@@ -268,7 +281,7 @@ static bool tcp_io(orb_node_t *n, tcp_link *l, uint64_t now) {
     if (l->ready && (!l->heartbeat || now-l->heartbeat>=2000)) {
         uint8_t ids[4*TCP_SLOTS];
         size_t bytes=0;
-        if (n->tcp->server) {
+        if (!l->direct && n->tcp->server) {
             for (int i=0; i<TCP_SLOTS; i++) {
                 tcp_link *peer=&n->tcp->links[i];
                 if (!peer->ready || !tcp_valid(n,peer->peer_key,false)) continue;
@@ -363,7 +376,10 @@ static void tcp_step(orb_node_t *n, uint64_t now) {
     }
 }
 
+#include "tcp_direct.inc"
+
 static void tcp_start_config(orb_node_t *n) {
+    if (*n->stream_saved) n->stream=stream_parse(n->stream_saved);
     const char *listen = getenv("ORBNET_TCP_LISTEN"), *remote = getenv("ORBNET_TCP_RELAY");
     n->tcp_env = listen || remote;
     if (!n->tcp_env) {
@@ -388,6 +404,7 @@ static bool tcp_can_listen(const orb_node_t *n) {
 /* Return a stable error code to both IPC and the Android worker. Allocate
  * before saving and leave the live connection intact on any failure. */
 const char *orb_node_set_tcp(orb_node_t *n, const cJSON *req) {
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req,"direct"))) return stream_set(n,req);
     if (n->tcp_env) return "environment";
     const cJSON *mode = cJSON_GetObjectItemCaseSensitive(req,"mode");
     if (!cJSON_IsString(mode)) return "invalid";
@@ -448,6 +465,7 @@ const char *orb_node_set_tcp(orb_node_t *n, const cJSON *req) {
 cJSON *orb_node_tcp_status(const orb_node_t *n) {
     const struct tcp_relay *t = n->tcp;
     cJSON *o = cJSON_CreateObject();
+    stream_status(n,o);
     cJSON_AddBoolToObject(o,"environment",n->tcp_env);
     cJSON_AddBoolToObject(o,"canListen",tcp_can_listen(n));
     cJSON_AddStringToObject(o,"mode",!t ? "off" : t->server ? "listen" : "client");

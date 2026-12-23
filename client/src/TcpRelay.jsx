@@ -52,6 +52,7 @@ export default function TcpRelay({ config, online, refresh }) {
   const field = name => ({ value: draft[name], disabled: locked,
     onChange: e => setDraft({ ...draft, [name]: e.target.value }) });
   return <section className="card" style={{ padding: 22, marginTop: 16, display: 'grid', gap: 14 }}>
+    {c.direct && <Direct config={c.direct} locked={!online || busy} refresh={refresh} />}
     <strong>TCP · {t('单节点中转')}</strong>
     <p role="status">{!online ? t('守护进程离线') : !config ? t('请更新组网内核')
       : busy ? t('正在保存') : t(labels[c.state] || labels.off)}
@@ -92,4 +93,45 @@ export default function TcpRelay({ config, online, refresh }) {
     {error && <p role="alert">{t(labels[error] || labels.save)}</p>}
     <p className="page-subtitle">{t('两端都须能访问同一中转地址和端口。保存后立即生效，关闭后恢复原有路径。')}</p>
   </section>;
+}
+
+function Direct({config:c,locked,refresh}) {
+  const [mode,setMode]=useState('dial');
+  const [editing,edit]=useState(false);
+  const [error,fail]=useState('');
+  const [busy,lock]=useState(false);
+  const roles={dial:'连接对端',accept:'监听本机地址',sim:'同时打开'};
+  const [,key,ip,port,local]=c.candidate?.split('|') || [];
+  async function apply(request) {
+    lock(true);
+    try {
+      const res=await api.setTcpRelay({...request,direct:true});
+      if (!res.ok) return fail(res.error || 'save');
+      edit(false); fail(''); await refresh();
+    } catch { fail('save'); } finally { lock(false); }
+  }
+  return <div style={{display:'grid',gap:10}}>
+    <strong>TCP · {t('直连')} IPv4 / IPv6</strong>
+    <p>{t(roles[c.mode] || labels.off)} {ip && <>{ip} · {port} · {t(c.state==='ready'?'已认证':c.state==='starting'?'连接中':labels[c.state] || '')}</>}</p>
+    {!editing && <div><button className="btn" disabled={locked||busy||!c.peers.length}
+      onClick={()=>{setMode(c.mode==='off'?'dial':c.mode);edit(true);}}>{t('配置直连')}</button>
+      {c.mode!=='off' && <button className="btn" disabled={locked||busy} onClick={()=>apply({mode:'off'})}>{t('关闭直连')}</button>}</div>}
+    {editing && <form style={{display:'grid',gap:10}} onSubmit={e=>{
+      e.preventDefault();
+      const f=Object.fromEntries(new FormData(e.currentTarget));
+      apply({...f,mode,port:Number(f.port),local:Number(f.local||0),consent:f.consent==='on'});
+    }}>
+      <select value={mode} onChange={e=>setMode(e.target.value)}>{Object.entries(roles).map(([v,l])=><option key={v} value={v}>{t(l)}</option>)}</select>
+      <select name="key" required defaultValue={key||''}><option value="">{t('请选择节点')}</option>
+        {c.peers.map(p=><option value={p.key} key={p.key}>{p.name} · {p.key.slice(0,8)}</option>)}</select>
+      <label>{t(mode==='accept'?'本机监听地址':'对端地址')} <input name="ip" required defaultValue={ip} /></label>
+      <label>{t('端口')} <input name="port" type="number" min="1" max="65535" required defaultValue={port}/></label>
+      {mode==='sim' && <label>{t('本机源端口')} <input name="local" type="number" min="1" max="65535" required defaultValue={+local||''}/></label>}
+      {mode==='accept' && <label><input type="checkbox" required name="consent"/> {t('允许在指定地址监听')}</label>}
+      <small>{t('同时打开需要双方同步尝试。请使用独立的 TCP 端口。')}</small>
+      <div><button className="btn btn-primary" disabled={locked||busy}>{t('保存并启用')}</button>
+      <button className="btn" type="button" disabled={busy} onClick={()=>edit(false)}>{t('取消')}</button></div>
+    </form>}
+    {error && <p role="alert">{t(labels[error]||labels.save)}</p>}
+  </div>;
 }

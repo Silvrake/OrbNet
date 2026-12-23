@@ -13,7 +13,7 @@ static _Thread_local jobject service;
 struct orb_tun_s { int fd; };
 static _Thread_local jmethodID protect_alternate;
 static _Thread_local bool alternate_error;
-static _Thread_local const char *tcp_save_error;
+static _Thread_local const char *tcp_save_error, *direct_save_error;
 
 bool orb_android_protect_alternate(int fd) {
     if (!env || !service || !protect_alternate) return false;
@@ -108,6 +108,8 @@ static void report(JNIEnv *e, jobject self, jmethodID update, orb_node_t *n) {
     }
     cJSON *tcp = orb_node_tcp_status(n);
     if (tcp_save_error) cJSON_AddStringToObject(tcp,"error",tcp_save_error);
+    if (direct_save_error)
+        cJSON_AddStringToObject(cJSON_GetObjectItemCaseSensitive(tcp,"direct"),"error",direct_save_error);
     cJSON_AddItemToObject(o,"tcpRelay",tcp);
     cJSON_AddNumberToObject(o, "alternate", !n->alternate_enabled ? 0 :
                             n->alternate.verified ? 3 : n->alternate.open ? 2 : 1);
@@ -131,6 +133,8 @@ static void report(JNIEnv *e, jobject self, jmethodID update, orb_node_t *n) {
         cJSON_AddStringToObject(row, "ip", m->vip_str);
         orb_peer_conn_t *pc = orb_node_find_peer_conn(n,m->node_pk);
         cJSON_AddNumberToObject(row, "mode", orb_node_peer_link_mode(n, pc));
+        const char *path=orb_tcp_path(n,pc);
+        if (path) cJSON_AddStringToObject(row,"tcp_path",path);
         cJSON_AddBoolToObject(row, "ipv6", pc && pc->direct_verified && pc->direct6.sin6_port);
     }
     char *json = cJSON_PrintUnformatted(o);
@@ -183,7 +187,7 @@ JNIEXPORT jint JNICALL Java_net_orbnet_mobile_Mesh_runNode(JNIEnv *e, jobject se
     protect_alternate=(*e)->GetMethodID(e,cls,"protectAlternate","(I)Z");
     jmethodID take=(*e)->GetMethodID(e,cls,"takeAlternate","()I");
     jmethodID take_tcp=(*e)->GetMethodID(e,cls,"takeTcpRelay","()Ljava/lang/String;");
-    tcp_save_error=NULL;
+    tcp_save_error=direct_save_error=NULL;
     alternate_error=false;
     jint applied=0, observed=0;
     jfieldID trial = (*e)->GetStaticFieldID(e,cls,"trial","Z");
@@ -197,7 +201,9 @@ JNIEXPORT jint JNICALL Java_net_orbnet_mobile_Mesh_runNode(JNIEnv *e, jobject se
             const char *json=(*e)->GetStringUTFChars(e,pending,NULL);
             if (json) {
                 cJSON *req=cJSON_Parse(json);
-                tcp_save_error=orb_node_set_tcp(n,req);
+                if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req,"direct")))
+                    direct_save_error=orb_node_set_tcp(n,req);
+                else tcp_save_error=orb_node_set_tcp(n,req);
                 cJSON_Delete(req);
                 (*e)->ReleaseStringUTFChars(e,pending,json);
             }

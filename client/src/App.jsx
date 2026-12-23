@@ -43,6 +43,7 @@ function formatBytes(bytes) {
 
 function linkBadge(m) {
   if (m.is_self) return <span className="pill pill-purple">{uiText("本机节点")}</span>;
+  if (m.tcp_path) return <span className="pill pill-green">{m.tcp_path} · {uiText("直连")}</span>;
   switch (m.link_mode) {
     case 'lan_direct':
       return <span className="pill pill-green">{uiText("局域网直连")}</span>;

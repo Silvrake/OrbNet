@@ -381,6 +381,8 @@ static cJSON *build_peers_json(orb_node_t *node) {
             cJSON_AddNumberToObject(jm, "rx_bytes", (double)node->direct.total_rx_bytes);
         } else {
             orb_link_mode_t lm = orb_node_peer_link_mode(node, pc);
+            const char *tcp_path=orb_tcp_path(node,pc);
+            if (tcp_path) cJSON_AddStringToObject(jm,"tcp_path",tcp_path);
             cJSON_AddStringToObject(jm, "link_mode", link_mode_name(lm));
             cJSON_AddBoolToObject(jm, "online", lm != LINK_OFFLINE);
             cJSON_AddNumberToObject(jm, "rtt_ms", pc ? pc->rtt_ms : 0);
