@@ -286,31 +286,53 @@ static bool tcp_receive(orb_node_t *n, tcp_link *l, size_t size, uint64_t now) {
     return true;
 }
 
+static int tcp_os_error(void) {
+#ifdef _WIN32
+    return WSAGetLastError();
+#else
+    return errno;
+#endif
+}
+
+/* A peer address may be assigned while Windows is still completing connect.
+ * Return zero while pending, one when writable, negative on failure. */
+static int tcp_connect_ready(orb_sock_t fd,int *error) {
+#ifdef _WIN32
+    fd_set writes,exceptions;
+    FD_ZERO(&writes);
+    FD_SET(fd,&writes);
+    exceptions=writes;
+    struct timeval zero={0};
+    int rc=select(0,NULL,&writes,&exceptions,&zero);
+    int len=sizeof(*error);
+#else
+    struct pollfd p={fd,POLLOUT,0};
+    int rc=poll(&p,1,0);
+    if (rc<0 && errno==EINTR) return 0;
+    socklen_t len=sizeof(*error);
+#endif
+    if (!rc) return 0;
+    if (rc<0 || getsockopt(fd,SOL_SOCKET,SO_ERROR,(char *)error,&len)) {
+        *error=tcp_os_error();
+        return -1;
+    }
+    if (*error) return -1;
+#ifdef _WIN32
+    return FD_ISSET(fd,&writes) && !FD_ISSET(fd,&exceptions) ? 1 : -1;
+#else
+    return (p.revents&POLLOUT) && !(p.revents&(POLLERR|POLLHUP|POLLNVAL)) ? 1 : -1;
+#endif
+}
+
 static bool tcp_io(orb_node_t *n, tcp_link *l, uint64_t now) {
     if ((!l->ready && now-l->opened>6000) || now-l->rx>15000 ||
         (l->session.established && (!tcp_valid(n,l->peer_key,!l->direct && !n->tcp->server) ||
           (!l->direct && !tcp_permitted(n,l->peer_key))))) return false;
     if (l->connecting) {
-#ifdef _WIN32
-        fd_set write_set, errors;
-        FD_ZERO(&write_set);
-        FD_SET(l->fd,&write_set);
-        errors=write_set;
-        struct timeval zero={0};
-        int result=select(0,NULL,&write_set,&errors,&zero);
-#else
-        struct pollfd p={l->fd,POLLOUT,0};
-        int result=poll(&p,1,0);
-#endif
-        if (!result) return true;
         int error=0;
-#ifdef _WIN32
-        int length=sizeof(error);
-#else
-        socklen_t length=sizeof(error);
-#endif
-        if (result<0 || getsockopt(l->fd,SOL_SOCKET,SO_ERROR,(char *)&error,&length) ||
-            error || (!l->responder && !tcp_handshake(n,l,NULL,0))) return false;
+        int ready=tcp_connect_ready(l->fd,&error);
+        if (!ready) return true;
+        if (ready<0 || (!l->responder && !tcp_handshake(n,l,NULL,0))) return false;
         l->connecting=false;
     }
     for (int j=0; j<32; j++) {

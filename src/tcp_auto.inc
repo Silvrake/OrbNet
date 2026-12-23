@@ -432,6 +432,8 @@ static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t n
         (n->stream && !memcmp(p->key,n->stream->key,32)) ||
         (now>p->last+AUTO_LEASE && !(p->s && p->s->link.confirmed))) {
         if (p->s || p->binding.active) auto_close_stream(p);
+        if (p->error && !strncmp(p->error,"stun",4)) p->error=NULL;
+        p->binding.stage=NULL;
         return;
     }
     bool remote_ok=(p->v4 && n->direct.lan_count) || (p->v6 && !IN6_IS_ADDR_UNSPECIFIED(&n->direct.local6.sin6_addr));
@@ -445,6 +447,7 @@ static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t n
         if (!mapped_drive(n,p,pc,now)) return;
     }
     if (!p->mapped && p->binding.active) binding_close(&p->binding);
+    if (!p->mapped && p->error && !strncmp(p->error,"stun",4)) p->error=NULL;
     if (p->start && !p->s && now>p->start+1000) p->start=0;
     if (now<p->retry) return;
     bool leader=auto_leader(n,p);
@@ -671,6 +674,13 @@ static const char *auto_set(orb_node_t *n,const cJSON *req) {
     return NULL;
 }
 
+static void binding_status(cJSON *o,const auto_peer *p,const char *reason) {
+    if (!p || !p->binding.stage || strcmp(reason,"stunDown")) return;
+    cJSON_AddStringToObject(o,"stage",p->binding.stage);
+    cJSON_AddNumberToObject(o,"systemCode",p->binding.code);
+    cJSON_AddNumberToObject(o,"elapsedMs",(double)p->binding.elapsed);
+}
+
 static void auto_status(const orb_node_t *n,cJSON *o) {
     uint64_t now=orb_now_ms();
     cJSON *test=cJSON_AddObjectToObject(o,"trial");
@@ -684,6 +694,7 @@ static void auto_status(const orb_node_t *n,cJSON *o) {
         char hex[65]; orb_hex_encode(n->trial_key,32,hex);
         cJSON_AddStringToObject(test,"key",hex);
         cJSON_AddStringToObject(test,"state",state);
+        binding_status(test,p,state);
         if (path) cJSON_AddStringToObject(test,"path",path);
         cJSON_AddNumberToObject(test,"seconds",(n->trial_until-now+999)/1000);
         cJSON_AddNumberToObject(test,"packets",n->trial_packets);
@@ -707,6 +718,7 @@ static void auto_status(const orb_node_t *n,cJSON *o) {
             cJSON *item=cJSON_CreateObject();
             cJSON_AddStringToObject(item,"name",m->name);
             cJSON_AddStringToObject(item,"reason",p->error);
+            binding_status(item,p,p->error);
             cJSON_AddItemToArray(issues,item);
         }
     }

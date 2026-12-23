@@ -65,3 +65,7 @@ done
 The stun case uses a fragmented TCP Binding response without a relay. The invalid case changes the transaction ID and requires zero peer SYNs. On Windows set ORB_TEST_PUBLIC_BINDING=1 only for an opt-in public Binding and port reuse check in tcp_observe.
 
 For legacy export LEGACY_RELAY pointing to the same harness built against f79c683. The stable case requires SYNs from both translated endpoints and authenticated data. The two translating routers use userspace TUN and real Linux peer stacks. This does not establish public ISP NAT or Windows NAT compatibility.
+
+### Windows nonblocking connect regression
+
+Compile tests/tcp_ready.c like tcp_observe.c. The default checks use a reserved loopback port and an unresponsive local listener. Verify connect refusal, receive timeout, and clearing error metadata on retry. With ORB_TEST_PUBLIC_BINDING=1 and ORBNET_TCP_STUN unset, the test also runs auto_step twice per default TCP service with isolated identities. A pending socket must send zero bytes. No peer mapping is offered, so the expected result after a valid Binding response is stunPeer. This does not test WAN traversal.

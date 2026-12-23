@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="orbnet.client.ui" version="2.2.6.0"/>
+  <assemblyIdentity type="win32" name="orbnet.client.ui" version="2.2.7.0"/>
   <!-- Wintun 虚拟网卡、路由与防火墙需要管理员权限：orbnetd 由界面进程拉起并继承权限 -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges><requestedExecutionLevel level="requireAdministrator" uiAccess="false"/></requestedPrivileges></security>

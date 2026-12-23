@@ -3,6 +3,9 @@
 typedef struct {
     orb_sock_t fd;
     bool active,connected;
+    const char *stage;
+    uint64_t started,elapsed;
+    int code;
     unsigned attempts, sent, got;
     uint64_t deadline, refresh, valid, retry;
     struct sockaddr_in local, external, server;
@@ -39,8 +42,13 @@ static bool binding_decode(tcp_binding *b,struct sockaddr_in *out) {
 }
 
 static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *changed) {
+    const char *stage="config";
+    int code=0;
     if (now<b->retry) return false;
     if (!b->active) {
+        b->stage=NULL;
+        b->started=now;
+        b->sent=b->got=0;
         /* Numeric snapshots avoid blocking the node loop on DNS. */
         const char *cfg=getenv("ORBNET_TCP_STUN");
         const char *ip=b->attempts%2?"147.182.188.245":"46.225.95.169";
@@ -53,22 +61,37 @@ static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *chan
         b->server.sin_family=AF_INET;
         b->server.sin_port=htons(port);
         if (inet_pton(AF_INET,ip,&b->server.sin_addr)!=1) goto fail;
+        stage="socket";
         b->fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
-        if (b->fd==ORB_INVALID_SOCK) goto fail;
+        if (b->fd==ORB_INVALID_SOCK) goto os_fail;
         b->active=true;
         b->deadline=now+4000;
-        if (!tcp_prepare(b->fd) || !tcp_share(b->fd) ||
-            (connect(b->fd,(void *)&b->server,sizeof(b->server)) && !tcp_pending())) goto fail;
+        stage="prepare";
+        if (!tcp_prepare(b->fd) || !tcp_share(b->fd)) goto os_fail;
+        stage="connect";
+        if (connect(b->fd,(void *)&b->server,sizeof(b->server)) && !tcp_pending()) goto os_fail;
         *why="stunWait";
     }
-    if (b->deadline && now>=b->deadline) goto fail;
+    stage=!b->connected?"connect":b->sent<20?"send":"receive";
+    if (b->deadline && now>=b->deadline) {
+#ifdef _WIN32
+        code=WSAETIMEDOUT;
+#else
+        code=ETIMEDOUT;
+#endif
+        goto fail;
+    }
     if (!b->connected) {
-        struct sockaddr_in remote;
-        if (!observed_endpoint(b->fd,&remote,false)) return false;
+        int ready=tcp_connect_ready(b->fd,&code);
+        if (!ready) return false;
+        if (ready<0) goto fail;
+        stage="local";
         if (!observed_endpoint(b->fd,&b->local,true)) goto fail;
         b->connected=true;
     }
     if (now>=b->refresh) {
+        if (b->refresh) b->started=now;
+        stage="transaction";
         memcpy(b->request,"\0\1\0\0\x21\x12\xa4\x42",8);
         if (!orb_random_bytes(b->request+8,12)) goto fail;
         b->sent=b->got=0;
@@ -76,24 +99,30 @@ static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *chan
         b->deadline=now+3500;
     }
     if (b->sent<20) {
+        stage="send";
         int flags=0;
 #ifdef MSG_NOSIGNAL
         flags=MSG_NOSIGNAL;
 #endif
         int k=send(b->fd,(const char *)b->request+b->sent,20-b->sent,flags);
         if (k<0 && tcp_pending()) return b->valid>now;
-        if (k<=0) goto fail;
+        if (k<0) goto os_fail;
+        if (!k) goto fail;
         b->sent+=k;
         if (b->sent<20) return b->valid>now;
     }
     if (!b->deadline) return b->valid>now;
+    stage="frame";
     unsigned size=b->got<20?20:20+binding_word(b->response+2);
     if (size>sizeof(b->response)) goto fail;
+    stage="receive";
     int k=recv(b->fd,(char *)b->response+b->got,size-b->got,0);
     if (k<0 && tcp_pending()) return b->valid>now;
-    if (k<=0) goto fail;
+    if (k<0) goto os_fail;
+    if (!k) goto fail;
     b->got+=k;
     if (b->got<20 || b->got<20+binding_word(b->response+2)) return b->valid>now;
+    stage="decode";
     struct sockaddr_in out={0};
     if (!binding_decode(b,&out)) goto fail;
     *changed=!b->valid || !orb_sockaddr_equal(&b->external,&out);
@@ -101,7 +130,12 @@ static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *chan
     b->valid=now+11000;
     b->deadline=b->attempts=0;
     return true;
+os_fail:
+    code=tcp_os_error();
 fail:
+    b->stage=stage;
+    b->code=code;
+    b->elapsed=now>=b->started?now-b->started:0;
     binding_close(b);
     b->retry=now+(1000u<<(b->attempts<4?b->attempts:4));
     b->attempts++;

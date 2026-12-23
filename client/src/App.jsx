@@ -762,7 +762,7 @@ export default function App() {
           <img className="brand-orb" src={logo} alt="" />
           <span>OrbNet Desktop</span>
           <span className="pill pill-muted" style={{ fontSize: 10.5, padding: '1px 7px' }}>
-            v{status?.version || '2.2.6'} · {macConsole ? 'macOS' : 'Mesh + Clash'}
+            v{status?.version || '2.2.7'} · {macConsole ? 'macOS' : 'Mesh + Clash'}
           </span>
         </div>
         <div className="titlebar-status">

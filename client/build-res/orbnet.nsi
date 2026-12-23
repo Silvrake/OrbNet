@@ -5,7 +5,7 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 
 !ifndef APP_VERSION
-  !define APP_VERSION "2.2.6"
+  !define APP_VERSION "2.2.7"
 !endif
 !define APP_NAME      "OrbNet"
 !define APP_EXE       "OrbNet.exe"
