@@ -15,6 +15,7 @@ bool orb_android_protect_alternate(int fd) {
 }
 
 int main(void) {
+    assert(!tcp_can_listen(NULL));
     int fd = socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
     assert(fd>=0);
     assert(!tcp_prepare(fd) && calls==1);

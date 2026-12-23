@@ -5,6 +5,13 @@
 #undef main
 
 static orb_node_t *a, *b, *d;
+static void expect_state(orb_node_t *n, const char *expected) {
+    cJSON *status = orb_node_tcp_status(n);
+    const cJSON *state = cJSON_GetObjectItemCaseSensitive(status,"state");
+    assert(cJSON_IsString(state) && !strcmp(state->valuestring,expected));
+    cJSON_Delete(status);
+}
+
 static void pump(int count) {
     uint64_t until = orb_now_ms()+count;
     do {
@@ -45,7 +52,29 @@ int main(void) {
     char address[40];
     snprintf(address,sizeof(address),"127.0.0.1:%u",ntohs(addr.sin_port));
     snprintf(remote,sizeof(remote),"%s@%s",b->node_pk_hex,address);
-    tcp_configure(a,NULL,remote);
+    char temp[MAX_PATH], file[560];
+    assert(GetTempPathA(sizeof(temp),temp));
+    snprintf(a->data_dir,sizeof(a->data_dir),"%sorbnet-tcp-%lu",temp,GetCurrentProcessId());
+    assert(CreateDirectoryA(a->data_dir,NULL));
+    cJSON *config = cJSON_CreateObject();
+    cJSON_AddStringToObject(config,"mode","client");
+    cJSON_AddStringToObject(config,"ip","127.0.0.1");
+    cJSON_AddNumberToObject(config,"port",ntohs(addr.sin_port));
+    cJSON_AddStringToObject(config,"key",b->node_pk_hex);
+    a->state.members[2].relay_on = false;
+    assert(orb_node_set_tcp(a,config) && !a->tcp);
+    a->state.members[2].relay_on = true;
+    assert(!orb_node_set_tcp(a,config) && !strcmp(a->tcp_saved,remote));
+    assert(a->tcp && !a->tcp->server && a->tcp->listener==ORB_INVALID_SOCK);
+    free(a->tcp); a->tcp=NULL; a->tcp_saved[0]=0;
+    assert(load_node_config(a) && !strcmp(a->tcp_saved,remote));
+    _putenv_s("ORBNET_TCP_RELAY","");
+    _putenv_s("ORBNET_TCP_LISTEN","invalid");
+    tcp_start_config(a);
+    assert(a->tcp_env && !a->tcp && orb_node_set_tcp(a,NULL));
+    _putenv_s("ORBNET_TCP_LISTEN","");
+    tcp_start_config(a);
+    assert(a->tcp && !a->tcp->server);
     pump(100);
     assert(tcp_prepare(legacy));
     orb_sock_t old = accept(legacy,NULL,NULL);
@@ -56,17 +85,20 @@ int main(void) {
     assert(send(old,"\3old",4,0)==4);
     pump(100);
     assert(!tcp_route(a,a->peers) && !a->peers->sess.established && a->tcp->failures);
+    expect_state(a,"handshake");
     tcp_close(old);
     tcp_close(legacy);
 
-    tcp_configure(b,address,NULL);
-    tcp_configure(d,NULL,remote);
+    b->tcp = tcp_configure(address,NULL);
+    d->tcp = tcp_configure(NULL,remote);
     b->state.members[2].is_provisional = true;
     pump(1400);
     assert(!tcp_find(b,d->my_id4) && !tcp_route(a,a->peers));
     b->state.members[2].is_provisional = false;
     pump(5500);
     assert(a->peers->sess.established && d->peers->sess.established);
+    expect_state(a,"connected");
+    expect_state(b,"listening");
     assert(!a->peers->direct_verified && !d->peers->direct_verified);
     echo(a,a->peers); echo(d,d->peers);
     pump(350);
@@ -86,6 +118,18 @@ int main(void) {
     pump(350);
     assert(a->virt_echo_replies_rx == 2 && d->virt_echo_replies_rx == 2);
 
+    cJSON *off = cJSON_Parse("{\"mode\":\"off\"}");
+    assert(a->peers->relay_via_id4==b->my_id4);
+    assert(!orb_node_set_tcp(a,off) && !a->tcp && !a->peers->relay_via_id4);
+    pump(150);
+    assert(!tcp_find(b,a->my_id4) && !tcp_route(a,a->peers));
+    expect_state(a,"off");
+    assert(!orb_node_set_tcp(a,config));
+    cJSON_Delete(config);
+    cJSON_Delete(off);
+    pump(2500);
+    assert(tcp_route(a,a->peers)==b->my_id4);
+
     assert(orb_direct_open(&a->direct,0,true) && orb_direct_open(&d->direct,0,true));
     a->peers->direct_addr = endpoint(d->direct.bound_port);
     d->peers->direct_addr = endpoint(a->direct.bound_port);
@@ -104,8 +148,14 @@ int main(void) {
     assert(!tcp_find(b,a->my_id4) && !a->tcp->links->ready);
     b->local_relay_on = false;
     pump(100);
+    expect_state(b,"permission");
     assert(b->tcp->listener==ORB_INVALID_SOCK && !d->tcp->links->ready);
     puts("PASS TCP cold start, incompatible peer, ACL, reconnect, UDP recovery and revocation");
+    config = cJSON_Parse("{\"mode\":\"off\"}");
+    assert(!orb_node_set_tcp(a,config) && !a->tcp && !*a->tcp_saved);
+    cJSON_Delete(config);
+    snprintf(file,sizeof(file),"%s\\node.json",a->data_dir);
+    assert(DeleteFileA(file) && RemoveDirectoryA(a->data_dir));
     orb_node_stop(a); orb_node_stop(b); orb_node_stop(d);
     free(a); free(b); free(d);
     WSACleanup();

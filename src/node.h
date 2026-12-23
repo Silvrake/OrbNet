@@ -160,6 +160,9 @@ typedef struct {
         uint64_t expires_ms, probe_after_ms, open_after_ms;
     } alternate;
     struct tcp_relay *tcp;
+    char tcp_saved[96];
+    bool tcp_env;
+    const char *tcp_error;
     orb_relay_engine_t relay_engine;
     orb_rdv_t          rdv;
     bool               rdv_started;
@@ -209,6 +212,8 @@ void orb_node_stop(orb_node_t *node);
 
 /* Run one non-blocking event-loop iteration */
 void orb_node_invalidate_mapping(orb_node_t *node);
+cJSON *orb_node_tcp_status(const orb_node_t *node);
+const char *orb_node_set_tcp(orb_node_t *node, const cJSON *request);
 bool orb_node_set_alternate(orb_node_t *node, bool enabled);
 bool orb_node_set_debug(orb_node_t *node, bool enabled, bool persistent);
 void orb_node_selftest_request_intro(orb_node_t *node, orb_peer_conn_t *peer);

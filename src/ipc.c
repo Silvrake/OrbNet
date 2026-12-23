@@ -217,6 +217,7 @@ static cJSON *build_status_json(orb_node_t *node) {
     cJSON_AddStringToObject(r, "brand", ORBNET_BRAND);
     cJSON_AddStringToObject(r, "version", ORBNET_VERSION);
 #if defined(_WIN32) || defined(__APPLE__)
+    cJSON_AddItemToObject(r,"tcpRelay",orb_node_tcp_status(node));
     cJSON_AddBoolToObject(r, "alternate_enabled", node->alternate_enabled);
     cJSON_AddStringToObject(r, "alternate_state", node->alternate.verified ? "active" :
                             node->alternate.open ? "probing" : "idle");
@@ -587,6 +588,15 @@ static void handle_ipc_request(orb_ipc_t *ipc, orb_sock_t cs, orb_node_t *node, 
     }
 
 #if defined(_WIN32) || defined(__APPLE__)
+    if (!strcmp(method, "POST") && !strcmp(path, "/api/experiments/tcp-relay")) {
+        const char *error = orb_node_set_tcp(node,req);
+        cJSON *res = cJSON_CreateObject();
+        cJSON_AddBoolToObject(res,"ok",!error);
+        if (error) cJSON_AddStringToObject(res,"error",error);
+        cJSON_Delete(req);
+        send_http_json(cs,!error ? 200 : !strcmp(error,"save") ? 500 : 400,res);
+        return;
+    }
     if (!strcmp(method, "POST") && !strcmp(path, "/api/experiments/alternate-ipv4")) {
         const cJSON *enabled = cJSON_GetObjectItemCaseSensitive(req, "enabled");
         bool valid = cJSON_IsBool(enabled);
@@ -1288,6 +1298,26 @@ static void handle_ipc_request(orb_ipc_t *ipc, orb_sock_t cs, orb_node_t *node, 
     send_http_json(cs, 404, nf);
 }
 
+#ifdef _WIN32
+/* The desktop shell serves its UI on a dynamic loopback port. The normal
+ * IPC CORS headers alone do not restrict browser-initiated writes. */
+static bool local_tcp_origin(const char *request, const char *end) {
+    for (const char *p=request; p<end;) {
+        const char *next = strstr(p,"\r\n");
+        if (!next || next>end) return false;
+        if (!_strnicmp(p,"Origin:",7)) {
+            p+=7;
+            while (p<next && (*p==' ' || *p=='\t')) p++;
+            if (_strnicmp(p,"http://127.0.0.1:",17) && _strnicmp(p,"http://localhost:",17)) return false;
+            p+=17;
+            if (p>=next || p+strspn(p,"0123456789")!=next) return false;
+        }
+        p=next+2;
+    }
+    return true;
+}
+#endif
+
 void orb_ipc_step(orb_ipc_t *ipc, orb_node_t *node, orb_clash_t *clash) {
     if (!ipc || ipc->listen_sock == ORB_INVALID_SOCK || !node) return;
 
@@ -1405,6 +1435,12 @@ void orb_ipc_step(orb_ipc_t *ipc, orb_node_t *node, orb_clash_t *clash) {
                     }
                 }
 #else
+#ifdef _WIN32
+                if (!strcmp(path,"/api/experiments/tcp-relay") &&
+                    (header_end < 0 || !local_tcp_origin(buf,buf+header_end)))
+                    send_http_json(cs,400,cJSON_CreateObject());
+                else
+#endif
                 handle_ipc_request(ipc, cs, node, clash, method, path, query, body);
 #endif
             }

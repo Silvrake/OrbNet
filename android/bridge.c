@@ -13,6 +13,7 @@ static _Thread_local jobject service;
 struct orb_tun_s { int fd; };
 static _Thread_local jmethodID protect_alternate;
 static _Thread_local bool alternate_error;
+static _Thread_local const char *tcp_save_error;
 
 bool orb_android_protect_alternate(int fd) {
     if (!env || !service || !protect_alternate) return false;
@@ -105,6 +106,9 @@ static void report(JNIEnv *e, jobject self, jmethodID update, orb_node_t *n) {
         }
         meshRoutes(data, len);
     }
+    cJSON *tcp = orb_node_tcp_status(n);
+    if (tcp_save_error) cJSON_AddStringToObject(tcp,"error",tcp_save_error);
+    cJSON_AddItemToObject(o,"tcpRelay",tcp);
     cJSON_AddNumberToObject(o, "alternate", !n->alternate_enabled ? 0 :
                             n->alternate.verified ? 3 : n->alternate.open ? 2 : 1);
     cJSON_AddBoolToObject(o, "alternateError", alternate_error);
@@ -178,6 +182,8 @@ JNIEXPORT jint JNICALL Java_net_orbnet_mobile_Mesh_runNode(JNIEnv *e, jobject se
     jfieldID epoch=(*e)->GetFieldID(e,cls,"networkEpoch","I");
     protect_alternate=(*e)->GetMethodID(e,cls,"protectAlternate","(I)Z");
     jmethodID take=(*e)->GetMethodID(e,cls,"takeAlternate","()I");
+    jmethodID take_tcp=(*e)->GetMethodID(e,cls,"takeTcpRelay","()Ljava/lang/String;");
+    tcp_save_error=NULL;
     alternate_error=false;
     jint applied=0, observed=0;
     jfieldID trial = (*e)->GetStaticFieldID(e,cls,"trial","Z");
@@ -186,6 +192,18 @@ JNIEXPORT jint JNICALL Java_net_orbnet_mobile_Mesh_runNode(JNIEnv *e, jobject se
     while (!(*e)->GetStaticBooleanField(e,cls,stop)) {
         uint64_t now = orb_now_ms();
         // Only this worker changes the node, including persisted switch state.
+        jstring pending=(jstring)(*e)->CallObjectMethod(e,self,take_tcp);
+        if (pending) {
+            const char *json=(*e)->GetStringUTFChars(e,pending,NULL);
+            if (json) {
+                cJSON *req=cJSON_Parse(json);
+                tcp_save_error=orb_node_set_tcp(n,req);
+                cJSON_Delete(req);
+                (*e)->ReleaseStringUTFChars(e,pending,json);
+            }
+            (*e)->DeleteLocalRef(e,pending);
+            next=0;
+        }
         jint request=(*e)->CallIntMethod(e,self,take);
         if (request >= 0) {
             alternate_error=!orb_node_set_alternate(n,request != 0);

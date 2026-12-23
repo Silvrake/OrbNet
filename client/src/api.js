@@ -42,6 +42,7 @@ export const api = {
   getStatus: () => req('GET', '/api/status'),
   getPeers: () => req('GET', '/api/peers'),
   getLogs: () => req('GET', '/api/logs'),
+  setTcpRelay: config => req('POST', '/api/experiments/tcp-relay', config),
   setAlternate: enabled => req('POST', '/api/experiments/alternate-ipv4', { enabled }),
   setDebug: (enabled, persistent = false) => req('POST', '/api/logs/debug', { enabled, persistent }),
   createNetwork: (payload) => req('POST', '/api/network/create', payload),

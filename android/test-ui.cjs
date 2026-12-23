@@ -2,7 +2,9 @@
 const { chromium } = require("playwright-core");
 const fs = require("node:fs");
 const assert = require("node:assert/strict");
-const asset = name => fs.readFileSync(__dirname+"/assets/"+name,"utf8");
+// Pass the output of tools/android-assets.py for the packaged English UI.
+const asset = name => fs.readFileSync(process.argv[2]
+  ? process.argv[2]+"/en-"+name : __dirname+"/assets/"+name,"utf8");
 (async()=>{
  const browser=await chromium.launch({channel:"msedge",headless:true});
  try {
@@ -29,6 +31,22 @@ const asset = name => fs.readFileSync(__dirname+"/assets/"+name,"utf8");
     assert.equal(await page.locator('[data-a="trial"]').count(),vpn?0:1);
    }
   }
+  const key='ab'.repeat(32);
+  const tcpRelay={mode:'off',state:'off',relays:[{key,name:'B',vip:'10.0.0.2'}]};
+  await page.evaluate(tcpRelay=>receive('sync',{...s,tcpRelay}),tcpRelay);
+  await click('tcpSettings');
+  await page.fill('#tcpIp','192.0.2.10');
+  await page.fill('#tcpPort','65536');
+  await click('tcpSave');
+  assert.equal(await page.locator('#tcpIp').count(),1);
+  await page.fill('#tcpPort','45690');
+  await click('tcpSave');
+  const call=await page.evaluate(()=>calls.pop());
+  assert.equal(call[0],'tcpRelay');
+  assert.deepEqual(JSON.parse(call[1]),{mode:'client',key,ip:'192.0.2.10',port:45690});
+  await page.evaluate(tcpRelay=>receive('sync',{...s,tcpRelay}),{...tcpRelay,mode:'client',state:'connected'});
+  await click('tcpSettings');await click('tcpOff');
+  assert.deepEqual(await page.evaluate(()=>calls.pop()),['tcpRelay','{"mode":"off"}']);
   await page.evaluate(()=>receive("sync",{...s,running:false,vpn:false,alternate:0}));
   await click("vpn");await click("close");
   assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c[0]!=="page")),[]);

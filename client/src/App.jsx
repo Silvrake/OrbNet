@@ -1,3 +1,4 @@
+import TcpRelay from './TcpRelay.jsx';
 import { uiText, LanguagePicker } from './language.jsx';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -2327,6 +2328,7 @@ export default function App() {
                 <p className="page-subtitle">{uiText('直连多次失败时尝试另一个端口。验证期间保留中转，仅对验证成功的设备切换。')}</p>
                 <p className="page-subtitle">{uiText('设置保存在本机，重启后仍生效。关闭会释放备用端口，连接可能短暂中断。')}</p>
               </section>
+              <TcpRelay config={status?.tcpRelay} online={daemonOnline} refresh={refreshAll} />
             </>
           )}
 

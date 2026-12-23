@@ -53,33 +53,39 @@ static void tcp_reset(orb_node_t *n) {
     t->listener = ORB_INVALID_SOCK;
     for (int i=0; i<TCP_SLOTS; i++) tcp_drop(&t->links[i]);
     t->retry = 0;
+    t->failures = 0;
 }
 
-static void tcp_configure(orb_node_t *n, const char *bind_addr, const char *remote) {
-    if (!!bind_addr == !!remote) return;
+static struct tcp_relay *tcp_configure(const char *bind_addr, const char *remote) {
+    if (!!bind_addr == !!remote) return NULL;
+#ifdef __ANDROID__
+    if (bind_addr) return NULL;
+#endif
     char ip[16], extra;
     unsigned port;
     const char *address = bind_addr;
     if (remote) {
-        if (strlen(remote)<66 || remote[64]!='@') return;
+        if (strlen(remote)<66 || remote[64]!='@') return NULL;
         address = remote+65;
     }
     struct sockaddr_in addr = {.sin_family=AF_INET};
     if (sscanf(address,"%15[0-9.]:%5u%c",ip,&port,&extra)!=2 || !port || port>65535 ||
-        inet_pton(AF_INET,ip,&addr.sin_addr)!=1 || !addr.sin_addr.s_addr) return;
+        inet_pton(AF_INET,ip,&addr.sin_addr)!=1 || !addr.sin_addr.s_addr) return NULL;
+    uint32_t host = ntohl(addr.sin_addr.s_addr);
+    if (!(host>>24) || host>=0xe0000000u) return NULL;
     addr.sin_port = htons((uint16_t)port);
     struct tcp_relay *t = calloc(1,sizeof(*t));
-    if (!t) return;
+    if (!t) return NULL;
     if (remote) {
         char hex[65] = {0};
         memcpy(hex,remote,64);
-        if (!orb_hex_decode(hex,t->key,32)) { free(t); return; }
+        if (!orb_hex_decode(hex,t->key,32)) { free(t); return NULL; }
     }
     t->server = !!bind_addr;
     t->addr = addr;
     t->listener = ORB_INVALID_SOCK;
     for (int i=0; i<TCP_SLOTS; i++) t->links[i].fd = ORB_INVALID_SOCK;
-    n->tcp = t;
+    return t;
 }
 
 static bool tcp_prepare(orb_sock_t fd) {
@@ -107,7 +113,7 @@ static bool tcp_pending(void) {
 #endif
 }
 
-static bool tcp_valid(orb_node_t *n, const uint8_t *key, bool relay) {
+static bool tcp_valid(const orb_node_t *n, const uint8_t *key, bool relay) {
     const orb_member_info_t *m = orb_state_find_member(&n->state,key);
     return m && !m->revoked && !m->is_provisional && (!relay || m->relay_on) &&
            !orb_state_is_revoked(&n->state,key) &&
@@ -305,16 +311,20 @@ static void tcp_step(orb_node_t *n, uint64_t now) {
         !tcp_valid(n,n->node_kp.pk,t->server) ||
         (t->server ? !n->local_relay_on || !n->relay_engine.enabled :
                      !tcp_valid(n,t->key,true) || !can_probe_endpoint(n,&t->addr))) {
+        n->tcp_error = !n->joined || n->mesh_paused || n->joining_in_progress ? "offline" :
+            !t->server && !can_probe_endpoint(n,&t->addr) ? "address" : "permission";
         if (t->listener!=ORB_INVALID_SOCK || t->links[0].fd!=ORB_INVALID_SOCK) tcp_reset(n);
         return;
     }
     if (now<t->retry) return;
+    n->tcp_error = NULL;
     if (t->server ? t->listener==ORB_INVALID_SOCK : t->links[0].fd==ORB_INVALID_SOCK) {
         orb_sock_t fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
         const struct sockaddr *addr=(const struct sockaddr *)&t->addr;
         if (fd==ORB_INVALID_SOCK || !tcp_prepare(fd) ||
             (t->server ? bind(fd,addr,sizeof(t->addr)) || listen(fd,8) :
                          connect(fd,addr,sizeof(t->addr)) && !tcp_pending())) {
+            n->tcp_error = t->server ? "bind" : "connect";
             tcp_close(fd);
             tcp_retry(t,now);
             return;
@@ -346,8 +356,131 @@ static void tcp_step(orb_node_t *n, uint64_t now) {
     for (int i=0; i<(t->server ? TCP_SLOTS : 1); i++) {
         tcp_link *l=&t->links[i];
         if (l->fd!=ORB_INVALID_SOCK && !tcp_io(n,l,now)) {
+            if (!t->server) n->tcp_error = l->connecting ? "connect" : l->ready ? "lost" : "handshake";
             tcp_drop(l);
             if (!t->server) tcp_retry(t,now);
         }
     }
+}
+
+static void tcp_start_config(orb_node_t *n) {
+    const char *listen = getenv("ORBNET_TCP_LISTEN"), *remote = getenv("ORBNET_TCP_RELAY");
+    n->tcp_env = listen || remote;
+    if (!n->tcp_env) {
+        if (!*n->tcp_saved) return;
+        if (!strncmp(n->tcp_saved,"listen@",7)) listen = n->tcp_saved+7;
+        else remote = n->tcp_saved;
+    }
+    n->tcp = tcp_configure(listen,remote);
+    if (!n->tcp) n->tcp_error = "invalid";
+}
+
+static bool tcp_can_listen(const orb_node_t *n) {
+#ifdef __ANDROID__
+    (void)n;
+    return false;
+#else
+    return n->joined && n->local_relay_on && n->relay_engine.enabled &&
+           tcp_valid(n,n->node_kp.pk,true);
+#endif
+}
+
+/* Return a stable error code to both IPC and the Android worker. Allocate
+ * before saving and leave the live connection intact on any failure. */
+const char *orb_node_set_tcp(orb_node_t *n, const cJSON *req) {
+    if (n->tcp_env) return "environment";
+    const cJSON *mode = cJSON_GetObjectItemCaseSensitive(req,"mode");
+    if (!cJSON_IsString(mode)) return "invalid";
+    bool server = !strcmp(mode->valuestring,"listen");
+    char saved[96] = {0};
+    struct tcp_relay *candidate = NULL;
+    if (strcmp(mode->valuestring,"off")) {
+        if (!server && strcmp(mode->valuestring,"client")) return "invalid";
+        if (server && (!tcp_can_listen(n) ||
+            !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req,"consent")))) return "permission";
+        const cJSON *ip = cJSON_GetObjectItemCaseSensitive(req,"ip");
+        const cJSON *port = cJSON_GetObjectItemCaseSensitive(req,"port");
+        const cJSON *key = cJSON_GetObjectItemCaseSensitive(req,"key");
+        if (!cJSON_IsString(ip) || strlen(ip->valuestring)>15 || !cJSON_IsNumber(port) ||
+            port->valuedouble<1 || port->valuedouble>65535 ||
+            port->valuedouble!=port->valueint) return "invalid";
+        if (!server && (!cJSON_IsString(key) || strlen(key->valuestring)!=64)) return "permission";
+        snprintf(saved,sizeof(saved),"%s@%s:%d",server ? "listen" : key->valuestring,
+                 ip->valuestring,port->valueint);
+        candidate = tcp_configure(server ? saved+7 : NULL,server ? NULL : saved);
+        if (!candidate) return "invalid";
+        if (!server && (!n->joined || !tcp_valid(n,candidate->key,true) ||
+            !memcmp(candidate->key,n->node_kp.pk,32))) {
+            free(candidate);
+            return "permission";
+        }
+        if (!server && !can_probe_endpoint(n,&candidate->addr)) {
+            free(candidate);
+            return "address";
+        }
+    }
+    char previous[sizeof(n->tcp_saved)];
+    memcpy(previous,n->tcp_saved,sizeof(previous));
+    memcpy(n->tcp_saved,saved,sizeof(saved));
+    if (!orb_node_save_config(n)) {
+        memcpy(n->tcp_saved,previous,sizeof(previous));
+        free(candidate);
+        return "save";
+    }
+    if (n->tcp && !n->tcp->server) {
+        uint32_t old = orb_node_id4(n->tcp->key);
+        for (size_t i=0; i<n->peer_count; ++i) {
+            orb_peer_conn_t *p = &n->peers[i];
+            if (!p->in_use || p->direct_verified || p->relay_via_id4!=old) continue;
+            p->relay_via_id4 = 0;
+            p->unanswered_since_ms = 0;
+            p->next_direct_retry_ms = 0;
+            p->probe_pending = true;
+        }
+    }
+    tcp_reset(n);
+    free(n->tcp);
+    n->tcp = candidate;
+    n->tcp_error = NULL;
+    return NULL;
+}
+
+cJSON *orb_node_tcp_status(const orb_node_t *n) {
+    const struct tcp_relay *t = n->tcp;
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o,"environment",n->tcp_env);
+    cJSON_AddBoolToObject(o,"canListen",tcp_can_listen(n));
+    cJSON_AddStringToObject(o,"mode",!t ? "off" : t->server ? "listen" : "client");
+    const char *state = "off";
+    if (t) {
+        char ip[INET_ADDRSTRLEN] = {0}, key[65];
+        inet_ntop(AF_INET,&t->addr.sin_addr,ip,sizeof(ip));
+        cJSON_AddStringToObject(o,"ip",ip);
+        cJSON_AddNumberToObject(o,"port",ntohs(t->addr.sin_port));
+        if (t->server) {
+            int count = 0;
+            for (int i=0;i<TCP_SLOTS;i++) count += t->links[i].ready;
+            cJSON_AddNumberToObject(o,"connections",count);
+            state = t->listener==ORB_INVALID_SOCK ? "starting" : "listening";
+        } else {
+            orb_hex_encode(t->key,32,key);
+            cJSON_AddStringToObject(o,"key",key);
+            state = t->links[0].ready ? "connected" : "connecting";
+        }
+    }
+    cJSON_AddStringToObject(o,"state",n->tcp_error ? n->tcp_error :
+        t && (!n->joined || n->mesh_paused) ? "offline" : state);
+    cJSON *relays = cJSON_AddArrayToObject(o,"relays");
+    for (size_t i=0;n->joined && i<n->state.member_count;i++) {
+        const orb_member_info_t *m = &n->state.members[i];
+        if (!m->relay_on || !memcmp(m->node_pk,n->node_kp.pk,32) || !tcp_valid(n,m->node_pk,true)) continue;
+        cJSON *item = cJSON_CreateObject();
+        char key[65];
+        orb_hex_encode(m->node_pk,32,key);
+        cJSON_AddStringToObject(item,"key",key);
+        cJSON_AddStringToObject(item,"name",m->name);
+        cJSON_AddStringToObject(item,"vip",m->vip_str);
+        cJSON_AddItemToArray(relays,item);
+    }
+    return o;
 }

@@ -397,12 +397,38 @@ document.addEventListener('keydown',e=>{
 function ftp(){if(inLibrary&&library)return collection();return appTop('FTP 文件','ftp','Plus')+(!files?(library?(card(row('collection',ico('Film'),'本机媒体库',mediaRows.length+' 项 · 打开文件需要联网'))):'')+bookmarks()+'<div style="margin-top:14px" class="hero pad">'+I('Server',32)+'<h2>连接你的存储</h2><small>通过 FTP 或显式 FTPS 访问远程文件。</small><br>'+btn('ftp','添加连接','btn')+'</div><p class="muted">连接成功后加密保存站点和目录。手动断开可暂停自动重连。</p>':
 card(row('exit',ico('Server'),'已连接 · 断开',esc(files.path||'/')))+ftpTools()+(head('远程目录','refresh','刷新')+card(row('up',ico('ArrowUp'),'上级目录','返回')+files.items.map(f=>row((f.dir?'folder':'file')+f.id,thumbIcon(f,ico(f.dir?'Folder':'Download')),esc(f.name),f.dir?'文件夹':(f.size/1048576).toFixed(2)+' MB')).join(''))+'<small>最多显示 1000 项</small>'+bookmarks()))}
 function vpn(){return row('vpn',ico('Smartphone','#537392','#edf3fa'),'整机 VPN',s.vpn?'虚拟网段对所有应用生效':'关闭 · 仅 OrbNet 内部使用',toggle(s.vpn))}
+const tcpLabels={"off":"已关闭","starting":"正在启动监听","listening":"正在监听","connected":"已连接中转","connecting":"正在连接中转","invalid":"请检查地址和端口","permission":"请检查成员与中转权限","address":"请使用组网以外的地址","save":"实验设置保存失败","bind":"监听失败，请检查本机地址与端口占用","connect":"无法连接，正在重试","handshake":"认证或版本协商失败，正在重试","lost":"连接中断，正在重试","offline":"等待组网连接","environment":"环境变量优先，移除后重启生效"};
+function tcpValid(ip, port) {
+  const parts = ip.split('.');
+  return parts.length === 4 && parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && +p <= 255)
+    && +parts[0] > 0 && +parts[0] < 224 && /^\d{1,5}$/.test(port) && +port > 0 && +port <= 65535;
+}
+function tcpCard(){
+ const c=s.tcpRelay;
+ if(!c)return '';
+ const state=tcpLabels[c.error||c.state]||tcpLabels.off;
+ return card(row('tcpSettings',ico('Zap'),'TCP · 使用中转',state+(c.ip?' · '+esc(c.ip)+':'+Number(c.port):''),toggle(c.mode==='client')));
+}
+function tcpSettings(){
+ const c=s.tcpRelay;
+ if(!c||!s.running)return;
+ if(c.environment)return note(tcpLabels.environment);
+ const list=c.relays.map(r=>'<option value="'+esc(r.key)+'" '+(r.key===c.key?'selected':'')+'>'+esc(r.name)+' · '+esc(r.vip)+' · '+esc(r.key.slice(0,8))+'</option>').join('');
+ const style='style="width:100%;max-width:100%;display:block;margin:6px 0 12px;padding:10px;border-radius:8px;border:1px solid var(--line);background:white"';
+ sheet('TCP · 使用中转','<p>'+ (tcpLabels[c.error||c.state]||tcpLabels.off)+'</p>'+
+  (list?'<label>中转节点<select id="tcpKey" '+style+'>'+list+'</select></label>'+
+   '<label>中转地址 IPv4<input id="tcpIp" '+style+' placeholder="192.0.2.10" value="'+esc(c.ip||'')+'"></label>'+
+   '<label>端口<input id="tcpPort" inputmode="numeric" '+style+' placeholder="45690" value="'+esc(c.port||'')+'"></label>'+
+   btn('tcpSave','保存并启用','btn'):'<p>没有已授权的中转节点</p>')+
+  (c.mode==='client'?btn('tcpOff','关闭中转客户端','item'):'')+
+  '<p class="muted">两端都须能访问同一中转地址和端口。保存后立即生效，关闭后恢复原有路径。</p>');
+}
 function mesh(){
 let modes=['离线','局域网直连','公网直连','中转','直连路径未确认'];
 let peers=s.rows.filter(p=>p.mode>0);
 let map=peers.slice(0,5).map((p,i)=>{let a=i*6.283/Math.min(peers.length,5),x=145+107*Math.cos(a),y=65+46*Math.sin(a);
 return '<line x1="145" y1="65" x2="'+x+'" y2="'+y+'" stroke="#69cfbd" '+(p.mode===3?'stroke-dasharray="5 4"':'')+'/><circle cx="'+x+'" cy="'+y+'" r="18" fill="#245961" stroke="#87dbcc"/><text text-anchor="middle" x="'+x+'" y="'+(y+4)+'" fill="white" font-size="11">.'+esc(p.ip.split('.').pop())+'</text>'}).join('');
-return appTop('OrbNet 组网')+'<div class="hero pad"><div class="spread"><b>'+esc(s.state)+'</b>'+btn(s.running?'stop':'join',I('Power'),'icon')+'</div><svg width="100%" height="138" viewBox="0 0 290 130"><ellipse cx="145" cy="65" rx="110" ry="46" fill="none" stroke="#37616a"/>'+map+'<circle cx="145" cy="65" r="22" fill="#69e2cb"/><text x="145" y="69" text-anchor="middle" font-size="12">本机</text></svg><div class="spread">'+peers.length+' 台在线'+btn(s.running?'stop':'join',s.running?'断开':s.known?'重新连接 →':'加入网络 →')+'</div></div>'+(s.running?head('实验功能')+card(row('alternate',ico('Zap'),'备用端口 · IPv4 UDP',s.alternateError?'实验设置保存失败':s.alternate===3?'正在使用备用端口':s.alternate===2?'正在验证备用路径':'直连多次失败时尝试另一个端口',toggle(!!s.alternate))):'')+(s.running&&!s.vpn?card(row('trial',ico('Zap'),s.trial?'停止 Clash UDP 测试':'测试 Clash UDP','仅组网公网 UDP · 最多 5 分钟',toggle(!!s.trial))):'')+head('设备列表')+card(s.rows.map((p,i)=>row('peer'+i,ico('Monitor'),esc(p.name),esc(p.ip)+' · '+(p.ipv6&&p.mode===2?'IPv6 直连':modes[p.mode]||'未知'))).join('')||'<div class="pad muted">'+(s.known?'已保存网络身份，点上方按钮即可重连。':'首次连接请使用邀请码。')+'</div>')+head('流量范围')+card(vpn())+'<p class="muted">默认应用内组网无需 VPN 权限。仅开启整机 VPN 后会请求系统授权，可能替换其他 VPN。</p>'}
+return appTop('OrbNet 组网')+'<div class="hero pad"><div class="spread"><b>'+esc(s.state)+'</b>'+btn(s.running?'stop':'join',I('Power'),'icon')+'</div><svg width="100%" height="138" viewBox="0 0 290 130"><ellipse cx="145" cy="65" rx="110" ry="46" fill="none" stroke="#37616a"/>'+map+'<circle cx="145" cy="65" r="22" fill="#69e2cb"/><text x="145" y="69" text-anchor="middle" font-size="12">本机</text></svg><div class="spread">'+peers.length+' 台在线'+btn(s.running?'stop':'join',s.running?'断开':s.known?'重新连接 →':'加入网络 →')+'</div></div>'+(s.running?head('实验功能')+card(row('alternate',ico('Zap'),'备用端口 · IPv4 UDP',s.alternateError?'实验设置保存失败':s.alternate===3?'正在使用备用端口':s.alternate===2?'正在验证备用路径':'直连多次失败时尝试另一个端口',toggle(!!s.alternate)))+tcpCard():'')+(s.running&&!s.vpn?card(row('trial',ico('Zap'),s.trial?'停止 Clash UDP 测试':'测试 Clash UDP','仅组网公网 UDP · 最多 5 分钟',toggle(!!s.trial))):'')+head('设备列表')+card(s.rows.map((p,i)=>row('peer'+i,ico('Monitor'),esc(p.name),esc(p.ip)+' · '+(p.ipv6&&p.mode===2?'IPv6 直连':modes[p.mode]||'未知'))).join('')||'<div class="pad muted">'+(s.known?'已保存网络身份，点上方按钮即可重连。':'首次连接请使用邀请码。')+'</div>')+head('流量范围')+card(vpn())+'<p class="muted">默认应用内组网无需 VPN 权限。仅开启整机 VPN 后会请求系统授权，可能替换其他 VPN。</p>'}
 function groupsView(){
  if(!s.groups?.length)return '';
  return head('策略组',s.proxy===-2?'direct':'rules',s.proxy===-2?'关闭规则':'开启规则')+
@@ -577,6 +603,17 @@ if(a.startsWith('entry')){
  note('正在打开…');return act('viewMedia',JSON.stringify({id:n,revision:library.revision}))
 }
 if(a.startsWith('picture')){closeSheet();note('正在加载图片…');return act('viewMedia',JSON.stringify({id:n}))}
+if(a==='tcpSettings')return tcpSettings();
+if(a==='tcpSave'||a==='tcpOff'){
+ if(!s.running||!s.tcpRelay||s.tcpRelay.environment)return closeSheet();
+ const req={mode:'off'};
+ if(a==='tcpSave'){
+  const ip=document.getElementById('tcpIp').value.trim(), port=document.getElementById('tcpPort').value;
+  if(!tcpValid(ip,port))return note(tcpLabels.invalid);
+  Object.assign(req,{mode:'client',ip,port:Number(port),key:document.getElementById('tcpKey').value});
+ }
+ closeSheet();return act('tcpRelay',JSON.stringify(req));
+}
 if(a==='alternate')return act('alternate',s.alternate?'off':'on');
 if(a==='trial')return act('trial','');
 if(a==='resumeProxy')return act('proxyOn');

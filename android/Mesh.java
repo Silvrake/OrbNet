@@ -17,6 +17,15 @@ public final class Mesh  {
     private volatile int networkEpoch;
     static volatile int alternateState; // 0 disabled, 1 idle, 2 probing, 3 active
     static volatile boolean alternateError;
+    static volatile JSONObject tcpRelay;
+    private final java.util.concurrent.atomic.AtomicReference<String> tcpRequest =
+            new java.util.concurrent.atomic.AtomicReference<>();
+    static void setTcpRelay(String request) {
+        Mesh mesh = current;
+        if (mesh != null && running && !stopping && request != null && request.length() <= 512)
+            mesh.tcpRequest.set(request);
+    }
+    private String takeTcpRelay() { return tcpRequest.getAndSet(null); }
     private final java.util.concurrent.atomic.AtomicInteger alternateRequest =
             new java.util.concurrent.atomic.AtomicInteger(-1);
 
@@ -135,6 +144,7 @@ public final class Mesh  {
     private void update(byte[] data) {
         try {
             JSONObject o = new JSONObject(new String(data, StandardCharsets.UTF_8));
+            tcpRelay = o.optJSONObject("tcpRelay");
             alternateState = o.getInt("alternate");
             alternateError = o.optBoolean("alternateError");
             String ip = o.getString("vip");
@@ -194,6 +204,7 @@ public final class Mesh  {
                 releaseWake();
                 rows = "[]";
                 owner.stopSelf();
+                tcpRelay = null;
                 alternateState = 0;
                 alternateError = false;
                 trial = false;

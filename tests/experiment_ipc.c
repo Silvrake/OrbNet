@@ -2,6 +2,8 @@
 #include "ipc.h"
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "Failure on line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 
+static const char *post = "POST /api/experiments/alternate-ipv4";
+static const char *origin = "http://127.0.0.1:41650";
 static void request(orb_ipc_t *ipc, orb_node_t *node, const char *body, int expected) {
     SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     CHECK(s != INVALID_SOCKET);
@@ -12,8 +14,8 @@ static void request(orb_ipc_t *ipc, orb_node_t *node, const char *body, int expe
     CHECK(!connect(s, (struct sockaddr *)&addr, sizeof(addr)));
     char buf[16384];
     int size = snprintf(buf, sizeof(buf),
-        "%s HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nContent-Type: application/json\r\nContent-Length: %u\r\n\r\n%s",
-        body ? "POST /api/experiments/alternate-ipv4" : "GET /api/status", ipc->bound_port,
+        "%s HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nOrigin: %s\r\nContent-Type: application/json\r\nContent-Length: %u\r\n\r\n%s",
+        body ? post : "GET /api/status", ipc->bound_port, origin,
         body ? (unsigned)strlen(body) : 0, body ? body : "");
     CHECK(send(s, buf, size, 0) == size);
     fd_set readable;
@@ -29,6 +31,7 @@ static void request(orb_ipc_t *ipc, orb_node_t *node, const char *body, int expe
     int code;
     CHECK(sscanf(buf, "HTTP/1.1 %d", &code) == 1 && code == expected);
     if (!body) {
+        CHECK(strstr(buf,"\"tcpRelay\":") && strstr(buf,"\"relays\":"));
         CHECK(strstr(buf, node->alternate_enabled ? "\"alternate_enabled\":true" : "\"alternate_enabled\":false"));
         CHECK(strstr(buf, "\"alternate_state\":\"idle\""));
     }
@@ -52,8 +55,29 @@ int main(void) {
     request(&ipc, node, NULL, 200);
     request(&ipc, node, "{\"enabled\":false}", 200);
     CHECK(!node->alternate_enabled);
+    post = "POST /api/experiments/tcp-relay";
+    const char *off = "{\"mode\":\"off\"}";
+    origin = "https://example.org";
+    request(&ipc,node,off,400);
+    origin = "http://127.0.0.1:41650";
+    request(&ipc,node,"{\"mode\":\"listen\",\"ip\":\"127.0.0.1\",\"port\":45690,\"consent\":true}",400);
+    node->joined = node->local_relay_on = true;
+    node->state.member_count = 1;
+    node->state.members[0].relay_on = true;
+    orb_relay_init(&node->relay_engine,true,20,1);
+    request(&ipc,node,"{\"mode\":\"listen\",\"ip\":\"127.0.0.1\",\"port\":45690}",400);
+    request(&ipc,node,"{\"mode\":\"listen\",\"ip\":\"0.0.0.0\",\"port\":45690,\"consent\":true}",400);
+    request(&ipc,node,"{\"mode\":\"listen\",\"ip\":\"127.0.0.1\",\"port\":65536,\"consent\":true}",400);
+    request(&ipc,node,"{\"mode\":\"listen\",\"ip\":\"127.0.0.1\",\"port\":45690,\"consent\":true}",200);
+    CHECK(node->tcp && !strcmp(node->tcp_saved,"listen@127.0.0.1:45690"));
+    request(&ipc,node,NULL,200);
+    request(&ipc,node,off,200);
+    CHECK(!node->tcp && !*node->tcp_saved);
     snprintf(path, sizeof(path), "%s\\node.json", node->data_dir);
     CHECK(DeleteFileA(path) && RemoveDirectoryA(node->data_dir));
+    request(&ipc,node,"{\"mode\":\"listen\",\"ip\":\"127.0.0.1\",\"port\":45690,\"consent\":true}",500);
+    CHECK(!node->tcp && !*node->tcp_saved);
+    post = "POST /api/experiments/alternate-ipv4";
     request(&ipc, node, "{\"enabled\":true}", 500);
     CHECK(!node->alternate_enabled);
     orb_ipc_stop(&ipc);

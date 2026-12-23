@@ -779,6 +779,9 @@ static bool load_node_config(orb_node_t *node) {
     const cJSON *caps  = cJSON_GetObjectItemCaseSensitive(root, "caps");
     const cJSON *rdv   = cJSON_GetObjectItemCaseSensitive(root, "rdv");
     const cJSON *alt = cJSON_GetObjectItemCaseSensitive(root, "experimental_alt_ipv4");
+    const cJSON *tcp = cJSON_GetObjectItemCaseSensitive(root, "experimental_tcp");
+    if (cJSON_IsString(tcp) && strlen(tcp->valuestring)<sizeof(node->tcp_saved))
+        strcpy(node->tcp_saved,tcp->valuestring);
     node->alternate_configured = cJSON_IsBool(alt);
     node->alternate_enabled = cJSON_IsTrue(alt);
     node->debug_persistent = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "debug"));
@@ -847,6 +850,8 @@ bool orb_node_save_config(const orb_node_t *node) {
     if (!node) return false;
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "net", node->joined ? node->state.net_root_pk_hex : "");
+    if (*node->tcp_saved)
+        cJSON_AddStringToObject(root,"experimental_tcp",node->tcp_saved);
     if (node->alternate_configured)
         cJSON_AddBoolToObject(root, "experimental_alt_ipv4", node->alternate_enabled);
     cJSON_AddBoolToObject(root, "debug", node->debug_persistent);
@@ -894,7 +899,7 @@ bool orb_node_save_config(const orb_node_t *node) {
 }
 
 static bool tcp_queue_relay(orb_node_t *, const uint8_t *, size_t);
-static void tcp_configure(orb_node_t *, const char *, const char *);
+static void tcp_start_config(orb_node_t *);
 static uint32_t tcp_route(orb_node_t *, const orb_peer_conn_t *);
 static bool tcp_send(orb_node_t *, orb_peer_conn_t *, const uint8_t *, size_t);
 
@@ -974,8 +979,7 @@ bool orb_node_init(orb_node_t *node, const char *data_dir, uint16_t preferred_po
     orb_relay_init(&node->relay_engine, node->local_relay_on,
                    node->local_relay_max_mbps, node->local_relay_max_pairs);
 
-    if (!loopback_test_mode)
-        tcp_configure(node, getenv("ORBNET_TCP_LISTEN"), getenv("ORBNET_TCP_RELAY"));
+    if (!loopback_test_mode) tcp_start_config(node);
     /* Load persisted state.json if already joined */
     char spath[560];
     build_path(node, "state.json", spath, sizeof(spath));
@@ -3334,6 +3338,12 @@ bool orb_node_set_mesh_paused(orb_node_t *node, bool paused) {
 void orb_node_leave_network(orb_node_t *node) {
     if (!node) return;
     tcp_reset(node);
+    node->tcp_saved[0] = 0;
+    if (!node->tcp_env) {
+        free(node->tcp);
+        node->tcp = NULL;
+        node->tcp_error = NULL;
+    }
     orb_gateway_reset(node);
     if (node->rdv_started) {
         orb_rdv_publish_my_status(&node->rdv, "{}", false);
