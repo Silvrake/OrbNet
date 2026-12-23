@@ -449,6 +449,7 @@ const char *orb_node_set_tcp(orb_node_t *n, const cJSON *req) {
         for (size_t i=0; i<n->peer_count; ++i) {
             orb_peer_conn_t *p = &n->peers[i];
             if (!p->in_use || p->direct_verified || p->relay_via_id4!=old) continue;
+            p->sent_route_ms = 0;
             p->relay_via_id4 = 0;
             p->unanswered_since_ms = 0;
             p->next_direct_retry_ms = 0;

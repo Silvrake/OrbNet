@@ -823,6 +823,13 @@ public final class Main extends Activity {
     @Override protected void onResume(){super.onResume();Mesh.foreground();thumbPaused=false;if(ready)send("thumbResume","true");ui.post(tick);restoreFtp();
         if(ready)VideoHistory.refresh(this);
     }
+    @Override public void onBackPressed() {
+        if (!ready) { super.onBackPressed(); return; }
+        ui.evaluateJavascript("window.clearTopology && clearTopology()", result -> {
+            if (!"true".equals(result) && !isDestroyed()) super.onBackPressed();
+        });
+    }
+
     @Override protected void onPause(){thumbPaused=true;ui.removeCallbacks(tick);super.onPause();}
     @Override protected void onDestroy(){
         FtpLibrary job=task.get();if(job!=null)job.cancelled=true;

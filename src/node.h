@@ -87,6 +87,10 @@ typedef struct {
     orb_peer_topo_t    topo;
     bool               route_v1;
     orb_path_t         path, pending, failed_path;
+    /* Last accepted outbound data route, independent of route search. */
+    orb_path_t         sent_path;
+    uint64_t           sent_route_ms;
+    bool               sent_tcp;
     uint64_t           failed_until_ms, chain_attempt_ms;
     uint64_t           route_scan_ms, better_since_ms;
     uint64_t           relay_retry_ms;
@@ -221,6 +225,7 @@ void orb_node_stop(orb_node_t *node);
 
 /* Run one non-blocking event-loop iteration */
 void orb_node_invalidate_mapping(orb_node_t *node);
+cJSON *orb_node_route_json(orb_node_t *, orb_peer_conn_t *);
 cJSON *orb_node_relay_path(const orb_node_t *, const orb_peer_conn_t *);
 const char *orb_tcp_path(const orb_node_t *, const orb_peer_conn_t *);
 cJSON *orb_node_tcp_status(const orb_node_t *node);

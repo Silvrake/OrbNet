@@ -43,6 +43,18 @@ static void cleanup(void) {
     for (int i=0;i<nodes;i++) { orb_node_stop(n[i]); free(n[i]); }
 }
 
+static void check_route(int end, unsigned length) {
+    cJSON *route=orb_node_route_json(n[0],p[0][end]);
+    cJSON *items=cJSON_GetObjectItem(route,"nodes");
+    char *json=cJSON_PrintUnformatted(route);
+    printf("ROUTE %s\n",json); fflush(stdout);
+    assert(!strstr(json,"node_pk") && cJSON_GetArraySize(items)==(int)length);
+    for(unsigned i=0;i<length;i++)
+        assert(cJSON_GetObjectItem(cJSON_GetArrayItem(items,i),"id")->valuedouble==n[i]->my_id4);
+    free(json);
+    cJSON_Delete(route);
+}
+
 int main(void) {
 #ifdef _WIN32
     WSADATA w;
@@ -63,6 +75,7 @@ int main(void) {
     for (int i=0;i<4;i++) for (int j=0;j<4;j++)
         if (abs(i-j)>1) assert(!p[i][j]->direct_verified);
     assert(ad->path.count==2 && ad->path.via[0]==n[1]->my_id4 && ad->path.via[1]==n[2]->my_id4);
+    check_route(1,2); check_route(2,3); check_route(3,4);
     assert(p[3][0]->path.count==2);
     unsigned replies=n[0]->virt_echo_replies_rx;
     /* Exercise forwarding policy with the sender still holding fresh topology. */
@@ -131,16 +144,23 @@ int main(void) {
     ac->rtt_ms=1;
     ad->route_scan_ms=0;
     assert(pick_best_relay_for(n[0],ad)==ab->node_id4 && ad->pending.count==1);
+    check_route(3,4); /* A candidate never replaces an active path. */
     ad->better_since_ms-=5100;
     ad->route_scan_ms=0;
     assert(pick_best_relay_for(n[0],ad)==ac->node_id4 && ad->path.count==1);
     echo(n[0],ad); pump(15);
     assert(n[0]->virt_echo_replies_rx==replies+1);
+    cJSON *shorter=orb_node_route_json(n[0],ad);
+    cJSON *hops=cJSON_GetObjectItem(shorter,"nodes");
+    assert(cJSON_GetArraySize(hops)==3);
+    assert(cJSON_GetObjectItem(cJSON_GetArrayItem(hops,1),"id")->valuedouble==ac->node_id4);
+    cJSON_Delete(shorter);
     /* A failed first hop invalidates the shorter choice immediately. */
     ac->relay_retry_ms=orb_now_ms()+10000;
     assert(pick_best_relay_for(n[0],ad)==ab->node_id4 && ad->path.count==2);
     echo(n[0],ad); pump(15);
     assert(n[0]->virt_echo_replies_rx==replies+2);
+    check_route(3,4);
     cJSON *path=orb_node_relay_path(n[0],ad);
     assert(cJSON_GetArraySize(path)==2);
     cJSON_Delete(path);
@@ -150,6 +170,22 @@ int main(void) {
     assert(p[0][4]->sess.established && p[0][4]->path.count==3);
     echo(n[0],p[0][4]); echo(n[4],p[4][0]); pump(25);
     assert(n[0]->virt_echo_replies_rx && n[4]->virt_echo_replies_rx);
+    check_route(4,5);
+    uint64_t sent=p[0][4]->sent_route_ms;
+    p[0][4]->sent_route_ms=orb_now_ms()-76000;
+    cJSON *expired=orb_node_route_json(n[0],p[0][4]);
+    assert(!strcmp(cJSON_GetObjectItem(expired,"state")->valuestring,"expired"));
+    assert(!cJSON_GetArraySize(cJSON_GetObjectItem(expired,"nodes")));
+    cJSON_Delete(expired);
+    p[0][4]->sent_route_ms=sent;
+    p[0][4]->sent_path.via[1]=p[0][4]->sent_path.via[0];
+    check_route(4,0);
+    p[0][4]->sent_path.via[1]=n[2]->my_id4;
+    p[0][4]->sent_route_ms=0;
+    check_route(4,0);
+    p[0][4]->sent_route_ms=orb_now_ms();
+    p[0][4]->sess.established=false;
+    check_route(4,0);
     cleanup();
 #ifdef _WIN32
     WSACleanup();

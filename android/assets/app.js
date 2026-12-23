@@ -443,12 +443,18 @@ function tcpSettings(){
   (c.mode==='client'?btn('tcpOff','关闭中转客户端','item'):'')+
   '<p class="muted">两端都须能访问同一中转地址和端口。保存后立即生效，关闭后恢复原有路径。</p>');
 }
+let meshList=false;
+const topoLabel=()=>document.documentElement.lang==='en'?'Topology':'\u62d3\u6251\u56fe';
+const listLabel=()=>document.documentElement.lang==='en'?'List':'\u5217\u8868';
+function clearTopology(){
+ const host=document.getElementById('meshTopology');
+ if(!host?.otPin)return false;
+ host.otClear();return true
+}
 function mesh(){
 let modes=['离线','局域网直连','公网直连','中转','直连路径未确认'];
 let peers=s.rows.filter(p=>p.mode>0);
-let map=peers.slice(0,5).map((p,i)=>{let a=i*6.283/Math.min(peers.length,5),x=145+107*Math.cos(a),y=65+46*Math.sin(a);
-return '<line x1="145" y1="65" x2="'+x+'" y2="'+y+'" stroke="#69cfbd" '+(p.mode===3?'stroke-dasharray="5 4"':'')+'/><circle cx="'+x+'" cy="'+y+'" r="18" fill="#245961" stroke="#87dbcc"/><text text-anchor="middle" x="'+x+'" y="'+(y+4)+'" fill="white" font-size="11">.'+esc(p.ip.split('.').pop())+'</text>'}).join('');
-return appTop('OrbNet 组网')+'<div class="hero pad"><div class="spread"><b>'+esc(s.state)+'</b>'+btn(s.running?'stop':'join',I('Power'),'icon')+'</div><svg width="100%" height="138" viewBox="0 0 290 130"><ellipse cx="145" cy="65" rx="110" ry="46" fill="none" stroke="#37616a"/>'+map+'<circle cx="145" cy="65" r="22" fill="#69e2cb"/><text x="145" y="69" text-anchor="middle" font-size="12">本机</text></svg><div class="spread">'+peers.length+' 台在线'+btn(s.running?'stop':'join',s.running?'断开':s.known?'重新连接 →':'加入网络 →')+'</div></div>'+(s.running?head('实验功能')+card(row('alternate',ico('Zap'),'备用端口 · IPv4 UDP',s.alternateError?'实验设置保存失败':s.alternate===3?'正在使用备用端口':s.alternate===2?'正在验证备用路径':'直连多次失败时尝试另一个端口',toggle(!!s.alternate)))+tcpCard()+directCard():'')+(s.running&&!s.vpn?card(row('trial',ico('Zap'),s.trial?'停止 Clash UDP 测试':'测试 Clash UDP','仅组网公网 UDP · 最多 5 分钟',toggle(!!s.trial))):'')+head('设备列表')+card(s.rows.map((p,i)=>row('peer'+i,ico('Monitor'),esc(p.name),esc(p.ip)+' · '+(p.mode===3&&p.relay_path?.length?modes[3]+' · '+p.relay_path.map(x=>esc(x)).join(' → '):p.tcp_path?esc(p.tcp_path)+' 直连':p.ipv6&&p.mode===2?'IPv6 直连':modes[p.mode]||'未知'))).join('')||'<div class="pad muted">'+(s.known?'已保存网络身份，点上方按钮即可重连。':'首次连接请使用邀请码。')+'</div>')+head('流量范围')+card(vpn())+'<p class="muted">默认应用内组网无需 VPN 权限。仅开启整机 VPN 后会请求系统授权，可能替换其他 VPN。</p>'}
+return appTop('OrbNet 组网')+'<div class="hero pad"><div class="spread"><b>'+esc(s.state)+'</b>'+btn(s.running?'stop':'join',I('Power'),'icon')+'</div><div class="meshTabs">'+btn('topoGraph',topoLabel(),meshList?'':'active')+btn('topoList',listLabel(),meshList?'active':'')+'</div>'+(meshList?'':'<div id="meshTopology"></div>')+'<div class="spread">'+peers.length+' 台在线'+btn(s.running?'stop':'join',s.running?'断开':s.known?'重新连接 →':'加入网络 →')+'</div></div>'+(s.running?head('实验功能')+card(row('alternate',ico('Zap'),'备用端口 · IPv4 UDP',s.alternateError?'实验设置保存失败':s.alternate===3?'正在使用备用端口':s.alternate===2?'正在验证备用路径':'直连多次失败时尝试另一个端口',toggle(!!s.alternate)))+tcpCard()+directCard():'')+(s.running&&!s.vpn?card(row('trial',ico('Zap'),s.trial?'停止 Clash UDP 测试':'测试 Clash UDP','仅组网公网 UDP · 最多 5 分钟',toggle(!!s.trial))):'')+(meshList?head('设备列表')+card(s.rows.map((p,i)=>row('peer'+i,ico('Monitor'),esc(p.name),esc(p.ip)+' · '+(p.mode===3?modes[3]+' · '+(p.route?.complete&&p.route.state==='active'?p.route.nodes.slice(1,-1).map(x=>esc(x.name||x.vip)).join(' → '):'?'):p.tcp_path?esc(p.tcp_path)+' 直连':p.ipv6&&p.mode===2?'IPv6 直连':modes[p.mode]||'未知'))).join('')||'<div class="pad muted">'+(s.known?'已保存网络身份，点上方按钮即可重连。':'首次连接请使用邀请码。')+'</div>'):'')+head('流量范围')+card(vpn())+'<p class="muted">默认应用内组网无需 VPN 权限。仅开启整机 VPN 后会请求系统授权，可能替换其他 VPN。</p>'}
 function groupsView(){
  if(!s.groups?.length)return '';
  return head('策略组',s.proxy===-2?'direct':'rules',s.proxy===-2?'关闭规则':'开启规则')+
@@ -458,7 +464,13 @@ function groupsView(){
 function clash(){return appTop('Clash')+'<div class="hero pad">'+I('Zap',24)+'　浏览器代理<h2>'+esc(s.busy?'正在切换':s.proxy===-2?'规则分流':s.proxy<0?'系统默认':s.nodes[s.proxy])+'</h2><small>应用内代理 · 启动时恢复开关和节点</small><br>'+btn(s.proxy!==-1?'direct':s.nodes.length?'resumeProxy':'yaml',s.proxy!==-1?'关闭代理':s.nodes.length?'开启代理':'导入 Clash YAML','btn')+'</div>'+head('当前配置','yaml','导入配置')+'<small style="margin-bottom:8px">'+esc(s.summary||'')+'</small>'+groupsView()+head('手动选择单节点')+card(s.nodes.map((name,i)=>row('proxy'+i,ico('Zap'),esc(name),i===s.proxy?'使用中':'点击切换',I(i===s.proxy?'CircleCheck':'ChevronRight'))).join('')||'<div class="pad muted">尚未载入节点</div>')+'<p class="muted">支持 SS、VMess、HTTP、SOCKS5。配置保存在应用私有目录。浏览器使用本机 HTTP 代理，支持网页表单与 HTTPS 隧道。局域网 IPv4 直连，组网地址使用 OrbNet。</p>'}
 function render(){
 let pos=screenView.scrollTop;
+const previous=document.getElementById('meshTopology');
 screenView.innerHTML=[home,media,ftp,mesh,clash][page]();
+const target=document.getElementById('meshTopology');
+if(target && window.OrbTopology){
+ if(previous)target.replaceWith(previous);
+ window.OrbTopology(previous||target,s.rows,s.rows[0]?.self_id,true)
+}
 screenView.scrollTop=pos;watchThumbs();
 document.querySelector('nav').innerHTML=tabs.map((t,j)=>btn('tab'+j,'<i>'+I(glyph[j],21)+'</i>'+t,'tab '+(page===j?'active':''))).join('')}
 let nativeHeight=0;
@@ -581,6 +593,7 @@ if(a==='openQuery'){
  const q=val('webQuery').trim();if(!q)return document.getElementById('webQuery').focus();
  lastWeb=q;document.getElementById('webQuery').value='';document.getElementById('webQuery').blur();return act('web',q)
 }
+if(a==='topoGraph'||a==='topoList'){meshList=a==='topoList';return render()}
 if(a.startsWith('tab')){visitFull=false;if(vodSearching&&n!==1)act('vodStop');if(page===2||n===2)act('page',n);page=n;screenView.scrollTop=0;closeSheet();return render()}
 if(a==='settings'){
  const choice=Orb.language?.()||'auto';

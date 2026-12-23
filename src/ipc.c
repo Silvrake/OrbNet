@@ -381,6 +381,7 @@ static cJSON *build_peers_json(orb_node_t *node) {
             cJSON_AddNumberToObject(jm, "rx_bytes", (double)node->direct.total_rx_bytes);
         } else {
             orb_link_mode_t lm = orb_node_peer_link_mode(node, pc);
+            cJSON_AddItemToObject(jm,"route",orb_node_route_json(node,pc));
             const char *tcp_path=orb_tcp_path(node,pc);
             if (tcp_path) cJSON_AddStringToObject(jm,"tcp_path",tcp_path);
             cJSON_AddStringToObject(jm, "link_mode", link_mode_name(lm));

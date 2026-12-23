@@ -276,6 +276,14 @@ Direct TCP is off by default under Experiments on desktop and Android. Each devi
 - **Simultaneous open**. Select this on both devices, enter the opposite TCP endpoint and a local source port on each, then save at the same time. Both peers actively connect without a listener. This requires kernel support and compatible TCP mappings. OrbNet does not discover external TCP mappings or synchronize attempts automatically. Linux loopback was tested. Public NAT traversal and simultaneous open on Windows and Android remain unverified. A connection to a listener is ordinary direct TCP.
 - **Selection and recovery**. A separate Noise IK exchange checks the network, pinned identity and mode version. End-to-end sessions and ACLs still apply. Verified direct UDP takes precedence over authenticated direct TCP, followed by existing relays. Retry delays grow from 1 to 32 seconds and reset after a stable connection. Authenticated in Experiments can mean standby. TCP IPv4 or TCP IPv6 in the device list identifies the selected TCP path. Disabling removes the local candidate. Pausing or revoking authorization closes the connection.
 
+## Device topology
+
+Switch between the map and list in Devices on desktop or Mesh on Android. Green solid lines indicate direct connections. Amber dashes trace the full relay path. If A reaches B directly and C through B, A–B has both a solid and a dashed line. The dashed line continues from B to C. Crowded shared segments provide a destination picker.
+
+Hover over a device or segment to inspect its route. Click to pin it, then press Esc or click empty space to clear. On Android, tap to select and use Clear or Back to dismiss details. Scroll inside larger maps. Device actions remain in the list.
+
+The map shows verified direct connections and recent outbound relay paths accepted by the local transport. Candidate routes are excluded. Protocol describes local transport. RTT is the latest end-to-end peer measurement and may predate a route change. No per-hop timing is inferred. Missing identifiers, incomplete legacy data, expired paths and offline sessions do not produce speculative edges. IDs distinguish identical names. Ambiguous short IDs suppress affected paths.
+
 ## Automatic multi-hop relaying
 
 When only A–B, B–C and C–D have direct UDP connectivity, enable relaying on B and C and obtain administrator approval for both. All four devices need multi-hop support. No preset route or existing A–D session is required. Single-relay sessions between A and C and between B and D let each relay advertise its own direct neighbors over authenticated channels. Discovery can take several 10-second updates. The device list shows outbound relays in order, for example B → C. The return path can differ.

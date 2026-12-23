@@ -20,3 +20,9 @@ for name in ("index.html", "app.js"):
     source = re.sub(r"[一-鿿]+", replace, source)
     source = source.replace('lang="zh-CN"', 'lang="en"')
     (dest / ("en-" + name)).write_text(source, encoding="utf-8")
+
+# Include the shared graph after translation so both dictionaries remain intact.
+for name in ("app.js", "en-app.js"):
+    script = dest / name
+    script.write_text(Path("client/src/topology.js").read_text(encoding="utf-8-sig") +
+                      "\n" + script.read_text(encoding="utf-8"), encoding="utf-8")

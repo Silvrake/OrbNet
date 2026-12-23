@@ -5,6 +5,16 @@
 #undef main
 
 static orb_node_t *a, *b, *d;
+static void check_transport(const char *kind, const char *protocol, int count) {
+    cJSON *r=orb_node_route_json(a,a->peers);
+    assert(cJSON_GetArraySize(cJSON_GetObjectItem(r,"nodes"))==count);
+    if (count) {
+        assert(!strcmp(cJSON_GetObjectItem(r,"transport")->valuestring,protocol));
+        assert(!strcmp(cJSON_GetObjectItem(r,"kind")->valuestring,kind));
+    }
+    cJSON_Delete(r);
+}
+
 static void expect_state(orb_node_t *n, const char *expected) {
     cJSON *status = orb_node_tcp_status(n);
     const cJSON *state = cJSON_GetObjectItemCaseSensitive(status,"state");
@@ -103,6 +113,7 @@ int main(void) {
     echo(a,a->peers); echo(d,d->peers);
     pump(350);
     assert(a->virt_echo_replies_rx == 1 && d->virt_echo_replies_rx == 1);
+    check_transport("relay","TCP",3);
     assert(b->relay_engine.total_relayed_pkts && orb_relay_active_pairs(&b->relay_engine,orb_now_ms())==1);
 
     d->state.settings.default_allow = false;
@@ -113,6 +124,7 @@ int main(void) {
     tcp_drop(tcp_find(b,a->my_id4));
     pump(150);
     assert(!tcp_route(a,a->peers));
+    check_transport(NULL,NULL,0);
     pump(3500);
     echo(a,a->peers); echo(d,d->peers);
     pump(350);
@@ -145,11 +157,13 @@ int main(void) {
     uint64_t before=b->relay_engine.total_relayed_pkts;
     echo(a,a->peers); pump(300);
     assert(a->virt_echo_replies_rx==3 && b->relay_engine.total_relayed_pkts==before);
+    check_transport("direct","TCP",2);
     stream_reset(d->stream); free(d->stream); d->stream=NULL;
     pump(200);
     assert(!orb_tcp_path(a,a->peers));
     echo(a,a->peers); pump(300);
     assert(a->virt_echo_replies_rx==4 && b->relay_engine.total_relayed_pkts>before);
+    check_transport("relay","TCP",3);
     stream_reset(a->stream); free(a->stream); a->stream=NULL;
 
     assert(orb_direct_open(&a->direct,0,true) && orb_direct_open(&d->direct,0,true));
@@ -163,6 +177,7 @@ int main(void) {
     echo(a,a->peers); echo(d,d->peers);
     pump(400);
     assert(a->virt_echo_replies_rx == 5 && d->virt_echo_replies_rx == 3);
+    check_transport("direct","UDP",2);
     assert(b->relay_engine.total_relayed_pkts == relayed);
 
     b->state.members[1].revoked = true;

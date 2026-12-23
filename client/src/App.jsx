@@ -1,3 +1,29 @@
+import './topology.js';
+
+function DeviceTopology({members, children}) {
+  const [list, setList] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    const host = ref.current;
+    if (!host) return;
+    const draw = () => window.OrbTopology(host, members, members.find(p => p.is_self)?.node_id4);
+    const clear = e => { if (e.key === 'Escape') host.otClear(); };
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(host);
+    window.addEventListener('keydown', clear);
+    return () => { observer.disconnect(); window.removeEventListener('keydown', clear); };
+  }, [members, list]);
+  const en = document.documentElement.lang === 'en';
+  return <>
+    <div className="mode-tabs">
+      <button className={'mode-tab '+(!list?'active':'')} onClick={()=>setList(false)}>{en?'Topology':'拓扑图'}</button>
+      <button className={'mode-tab '+(list?'active':'')} onClick={()=>setList(true)}>{en?'List':'列表'}</button>
+    </div>
+    {list ? children : <div ref={ref} style={{minWidth:0}}/>}
+  </>;
+}
+
 import TcpRelay from './TcpRelay.jsx';
 import { uiText, LanguagePicker } from './language.jsx';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -54,7 +80,7 @@ function linkBadge(m) {
     case 'relayed':
       return (
         <span className="pill pill-amber">
-          {uiText("经")} {m.relay_path?.join(' → ') || m.relay_via_name || uiText('中转节点')} {uiText("中转 (E2EE)")}
+          {uiText("经")} {m.route?.complete && m.route.state === 'active' ? m.route.nodes.slice(1,-1).map(n=>n.name || n.vip).join(' → ') : '?'} {uiText("中转 (E2EE)")}
         </span>
       );
     default:
@@ -160,7 +186,7 @@ export default function App() {
       if (st.joined) {
         const pd = await api.getPeers();
         setPeersData(pd);
-      }
+      } else setPeersData({members: [], routes: [], admins: [], enrollments: []});
 
       const cst = await api.getClashStatus();
       if (request !== clashRequest.current) return;
@@ -1179,6 +1205,7 @@ export default function App() {
                 )}
               </div>
 
+              <DeviceTopology members={daemonOnline && !status?.mesh_paused ? peersData.members : []}>
               <div className="device-list">
                 {(peersData.members || []).map((m) => (
                   <div className="device-card" key={m.node_pk}>
@@ -1215,7 +1242,7 @@ export default function App() {
                         <div className="device-meta">
                           <span>{uiText("系统:")} {m.os}</span>
                           {!m.is_self && m.online && (
-                            <span>{uiText("延迟:")} {m.rtt_ms > 0 ? `${m.rtt_ms} ms` : '< 1 ms'}</span>
+                            <span>{uiText("延迟:")} {m.rtt_ms > 0 ? `${m.rtt_ms} ms` : '—'}</span>
                           )}
                           {m.endpoint && <span>{uiText("物理端点:")} {m.endpoint}</span>}
                           <span>
@@ -1249,6 +1276,7 @@ export default function App() {
                   </div>
                 ))}
               </div>
+              </DeviceTopology>
             </>
           )}
 

@@ -132,6 +132,11 @@ static void report(JNIEnv *e, jobject self, jmethodID update, orb_node_t *n) {
         cJSON_AddStringToObject(row, "name", m->name);
         cJSON_AddStringToObject(row, "ip", m->vip_str);
         orb_peer_conn_t *pc = orb_node_find_peer_conn(n,m->node_pk);
+        cJSON_AddNumberToObject(row,"node_id4",m->node_id4);
+        cJSON_AddNumberToObject(row,"self_id",n->my_id4);
+        cJSON_AddStringToObject(row,"self_vip",n->active_vip);
+        cJSON_AddStringToObject(row,"os",m->os_name);
+        cJSON_AddItemToObject(row,"route",orb_node_route_json(n,pc));
         cJSON_AddNumberToObject(row, "mode", orb_node_peer_link_mode(n, pc));
         if (orb_node_peer_link_mode(n,pc)==LINK_RELAYED)
             cJSON_AddItemToObject(row,"relay_path",orb_node_relay_path(n,pc));

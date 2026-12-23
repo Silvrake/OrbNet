@@ -1263,6 +1263,7 @@ typedef struct {
 } packet_source_t;
 
 #include "multihop.inc"
+#include "route_status.inc"
 
 static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
                               const uint8_t *wire_pkt, size_t wire_len,
@@ -1273,6 +1274,7 @@ static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
         if (send_active(node, pc, wire_pkt, wire_len, NULL)) return true;
         pc->tx_bytes-=wire_len;
         if (node->stream && stream_send(node,pc,wire_pkt,wire_len)) {
+            pc->sent_route_ms = 0;
             pc->direct_verified=false;
             pc->next_direct_retry_ms=orb_now_ms()+3000;
             return true;
@@ -1280,17 +1282,20 @@ static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
         return false;
     }
 
-    if (stream_send(node,pc,wire_pkt,wire_len)) return true;
+    if (stream_send(node,pc,wire_pkt,wire_len)) {
+        pc->sent_route_ms = 0;
+        return true;
+    }
     /* Fall back to End-to-End Encrypted Relay via R (Section 11) */
     pc->relay_via_id4 = pick_best_relay_for(node, pc);
-    if (pc->path.count>1) return send_route(node,pc,wire_pkt,wire_len);
+    if (pc->path.count>1) return record_route(pc, wire_pkt[0], false, send_route(node,pc,wire_pkt,wire_len));
     if (pc->relay_via_id4 != 0) {
         orb_peer_conn_t *rpc = find_peer_by_id4(node, pc->relay_via_id4);
         uint32_t rtt;
         if (pc->relay_via_id4 && pc->relay_via_id4 == tcp_route(node, pc) &&
             (!rpc || !relay_link(orb_state_find_member(&node->state, rpc->node_pk),
                                 rpc, pc, orb_now_ms(), &rtt)))
-            return tcp_send(node, pc, wire_pkt, wire_len);
+            return record_route(pc, wire_pkt[0], true, tcp_send(node, pc, wire_pkt, wire_len));
         if (rpc && rpc->has_direct_addr) {
             uint8_t rbuf[4096];
             int rlen = orb_relay_wrap(node->my_id4, pc->node_id4, wire_pkt, wire_len, rbuf, sizeof(rbuf));
@@ -1302,16 +1307,17 @@ static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
                 if (trace) snprintf(operation, sizeof(operation), "relay H%u peer=%s via=%s src=%u dst=%u",
                                     wire_pkt[0], punch_peer_vip(node, pc), punch_peer_vip(node, rpc),
                                     node->my_id4, pc->node_id4);
-                if (send_active(node, rpc, rbuf, (size_t)rlen, trace ? operation : NULL)) return true;
+                if (send_active(node, rpc, rbuf, (size_t)rlen, trace ? operation : NULL))
+                    return record_route(pc, wire_pkt[0], false, true);
                 pc->tx_bytes -= wire_len;
                 rpc->relay_retry_ms = orb_now_ms() + 10000;
                 pc->relay_via_id4 = pick_best_relay_for(node, pc);
-                if (pc->path.count>1) return send_route(node,pc,wire_pkt,wire_len);
+                if (pc->path.count>1) return record_route(pc, wire_pkt[0], false, send_route(node,pc,wire_pkt,wire_len));
                 pc->tx_bytes += wire_len;
                 rpc = pc->relay_via_id4 ? find_peer_by_id4(node, pc->relay_via_id4) : NULL;
                 if (pc->relay_via_id4 && pc->relay_via_id4 == tcp_route(node, pc))
-                    return tcp_queue_relay(node, rbuf, (size_t)rlen);
-                return rpc && send_active(node, rpc, rbuf, (size_t)rlen, NULL);
+                    return record_route(pc, wire_pkt[0], true, tcp_queue_relay(node, rbuf, (size_t)rlen));
+                return record_route(pc, wire_pkt[0], false, rpc && send_active(node, rpc, rbuf, (size_t)rlen, NULL));
             }
         }
     }
@@ -2312,6 +2318,7 @@ static void process_bound_packet(orb_node_t *node,
 #endif
         if (owns_alternate(node, pc)) close_alternate(node);
         pc->unanswered_since_ms = 0;
+        pc->sent_route_ms = 0;
         pc->sess = new_sess;
         pc->chain_attempt_ms = 0;
         pc->hs_in_progress = false;
@@ -2320,7 +2327,7 @@ static void process_bound_packet(orb_node_t *node,
 
         if (direct_from) {
             authenticated_direct_path(pc, direct_from, now);
-            pc->relay_via_id4 = 0;
+            pc->sent_route_ms = 0; pc->relay_via_id4 = 0;
             bool trace = punch_trace_due(node, &pc->punch_trace_reply_ms);
             char operation[96];
             if (trace) {
@@ -2385,6 +2392,7 @@ static void process_bound_packet(orb_node_t *node,
 #endif
         if (owns_alternate(node, pc)) close_alternate(node);
         pc->unanswered_since_ms = 0;
+        pc->sent_route_ms = 0;
         pc->sess = new_sess;
         pc->chain_attempt_ms = 0;
         pc->hs_in_progress = false;
@@ -2393,7 +2401,7 @@ static void process_bound_packet(orb_node_t *node,
 
         if (direct_from) {
             authenticated_direct_path(pc, direct_from, now);
-            pc->relay_via_id4 = 0;
+            pc->sent_route_ms = 0; pc->relay_via_id4 = 0;
         } else {
             pc->direct_verified = false;
             pc->relay_via_id4 = relay_via_id4;
@@ -2440,6 +2448,7 @@ static void process_bound_packet(orb_node_t *node,
             }
             if (type != PKT_INNER_PONG || memcmp(token, node->alternate.challenge, 8)) return;
             if (trial) {
+                pc->sent_route_ms = 0;
                 pc->sess = *session;
                 crypto_wipe(session, sizeof(*session));
                 node->alternate.cold = false;
@@ -2449,7 +2458,7 @@ static void process_bound_packet(orb_node_t *node,
             }
             node->alternate.verified = true;
             authenticated_direct_path(pc, direct_from, now);
-            pc->relay_via_id4 = 0;
+            pc->sent_route_ms = 0; pc->relay_via_id4 = 0;
             pc->missed_keepalives = 0;
             if (trial) {
                 if (node->rdv_started) orb_rdv_watch_peer(&node->rdv, pc->node_pk, false);
@@ -2477,7 +2486,7 @@ static void process_bound_packet(orb_node_t *node,
             authenticated_direct_path(pc, direct_from, now);
             if (pc->relay_via_id4 != 0) {
                 orb_log("INFO", "Peer %.12s... switched seamlessly from Relay back to Direct!", pc->node_pk_hex);
-                pc->relay_via_id4 = 0;
+                pc->sent_route_ms = 0; pc->relay_via_id4 = 0;
             }
         } else if (!pc->direct_verified) {
             pc->relay_via_id4 = relay_via_id4;
@@ -2621,7 +2630,7 @@ static void node_check_network_change(orb_node_t *node, uint64_t now_ms, bool fo
         pc->sess.established = false;
         pc->hs_in_progress = false;
         pc->direct_verified = false;
-        pc->relay_via_id4 = 0;
+        pc->sent_route_ms = 0; pc->relay_via_id4 = 0;
         pc->direct_fail_count = 0;
         pc->last_punch_ms = 0;
         pc->last_rdv_inbox_ms = 0;
@@ -2856,6 +2865,7 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
                                   now_ms - pc->unanswered_since_ms >= 30000;
                     if (silent && pc->unanswered_via && pc->unanswered_via == pc->relay_via_id4) {
                         if (pc->path.count>1 && pc->path.via[0]==pc->unanswered_via) {
+                            pc->sent_route_ms=0;
                             pc->failed_path=pc->path;
                             pc->failed_until_ms=now_ms+30000;
                         } else {
