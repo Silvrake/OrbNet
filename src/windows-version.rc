@@ -2,8 +2,8 @@
 #define ORBNET_EXE "orbnetd.exe"
 #endif
 1 VERSIONINFO
-FILEVERSION 2,2,7,0
-PRODUCTVERSION 2,2,7,0
+FILEVERSION 2,2,8,0
+PRODUCTVERSION 2,2,8,0
 FILEFLAGS 2
 FILEOS 0x40004
 FILETYPE 1
@@ -15,8 +15,8 @@ BEGIN
    VALUE "ProductName", "OrbNet"
    VALUE "FileDescription", "OrbNet Test"
    VALUE "OriginalFilename", ORBNET_EXE
-   VALUE "FileVersion", "2.2.7.0"
-   VALUE "ProductVersion", "2.2.7"
+   VALUE "FileVersion", "2.2.8.0"
+   VALUE "ProductVersion", "2.2.8"
   END
  END
  BLOCK "VarFileInfo"

@@ -4,9 +4,10 @@ routers with per-destination inbound filters. No host route or firewall edits.""
 import array,ctypes,fcntl,os,select,socket,struct,subprocess,sys,time
 
 exe,node,mode=sys.argv[1:]
-assert mode in ('stable','dependent','offline','oneway','changed','legacy','forced','stun','invalid')
+assert mode in ('stable','dependent','offline','oneway','changed','legacy','expiry','missing','partial','stale','overlap','forced','stun','invalid')
 assert len(socket.if_nameindex())==1 and socket.if_nameindex()[0][1]=='lo'
 ips=['10.1.0.2','10.2.0.2','198.51.100.10']
+if mode=='overlap': ips[1]='10.1.0.3'
 if mode=='oneway': ips[1]='203.0.113.20'
 external=['203.0.113.11','203.0.113.20',ips[2]]
 raw=list(map(socket.inet_aton,ips))
@@ -32,7 +33,7 @@ def spawn(i):
         if i==2:
             subprocess.Popen([node,'-e',"""const a=require("aedes")();require("net").createServer(a.handle).listen(1883,"198.51.100.10")"""])
             time.sleep(.7)
-            if mode in ('forced','stun','invalid'):
+            if mode in ('expiry','missing','partial','stale','overlap','forced','stun','invalid'):
                 import threading
                 def serve(conn,peer):
                     with conn:
@@ -92,7 +93,7 @@ syns=set()
 try:
     spawn(2);time.sleep(1);spawn(0);spawn(1)
     results={}
-    deadline=time.monotonic()+43
+    deadline=time.monotonic()+(60 if mode=="expiry" else 43)
     while time.monotonic()<deadline and len(results)<2:
         for fd in select.select(list(fds),[],[],.02)[0]:
             transmit(fd,os.read(fd,65535))
@@ -101,7 +102,7 @@ try:
                 pid,status=os.waitpid(clients[i],os.WNOHANG)
                 if pid:results[i]=status
     assert results=={0:0,1:0},results
-    if mode in ('stable','dependent','changed','forced','stun'):assert syns=={0,1}
+    if mode in ('stable','dependent','changed','expiry','missing','partial','stale','overlap','forced','stun'):assert syns=={0,1}
     if mode in ('offline','legacy','invalid'):assert not syns
     print('PASS',mode,'two isolated peer stacks, TCP SYN sources',len(syns),flush=True)
 finally:

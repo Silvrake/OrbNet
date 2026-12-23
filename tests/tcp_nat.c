@@ -1,4 +1,21 @@
 /* Run only through tcp_nat.py in disposable network namespaces. */
+#include "cJSON.h"
+#include <string.h>
+static int omit_seen,stale_seen,drop_offer;
+static char *fixture_json(const cJSON *source) {
+    cJSON *j=(cJSON *)source;
+    if (drop_offer && cJSON_GetObjectItemCaseSensitive(j,"tcp2")) return NULL;
+    if (cJSON_GetObjectItemCaseSensitive(j,"tcp2") && (omit_seen || stale_seen)) {
+        cJSON_DeleteItemFromObject(j,"seen4");
+        cJSON_DeleteItemFromObject(j,"seen6");
+        if (stale_seen) {
+            cJSON_AddBoolToObject(j,"seen4",1);
+            cJSON_AddBoolToObject(j,"seen6",0);
+        }
+    }
+    return cJSON_PrintUnformatted(j);
+}
+#define cJSON_PrintUnformatted fixture_json
 #include "socket_fixture.h"
 int main(int argc,char **argv) {
     assert(argc==4 && getenv("ORB_ISOLATED_TUN"));
@@ -22,11 +39,15 @@ int main(int argc,char **argv) {
     n->direct.lan_count=1;
     assert(inet_pton(AF_INET,argv[2],n->direct.lan_ips)==1);
     assert(orb_parse_cidr("10.0.0.0/24",n->direct.lan_subnets));
+    omit_seen=!strcmp(argv[3],"missing") || (!strcmp(argv[3],"partial") && !me);
+    stale_seen=!strcmp(argv[3],"stale");
+    if (!strcmp(argv[3],"overlap")) assert(orb_parse_cidr("10.1.0.0/24",n->direct.lan_subnets));
+    if (me==1) assert(inet_pton(AF_INET6,"2001:db8::2",&n->direct.local6.sin6_addr)==1);
     if (me==2) {
         n->auto_provide=n->local_relay_on=n->state.members[0].relay_on=true;
         orb_relay_init(&n->relay_engine,true,20,4);
     } else n->auto_direct=n->auto_relay=true;
-    if (!strcmp(argv[3],"forced") && me==0) {
+    if ((!strcmp(argv[3],"forced") || !strcmp(argv[3],"partial")) && me==0) {
         n->auto_direct=n->auto_relay=false;
         char hex[65];
         orb_hex_encode(n->peers->node_pk,32,hex);
@@ -43,8 +64,11 @@ int main(int argc,char **argv) {
     uint64_t start=orb_now_ms(),next=start,done=0;
     bool seen=false,failed=false,changed=false;
     unsigned old_port=0;
-    while(orb_now_ms()<start+38000) {
+    bool expiry=!strcmp(argv[3],"expiry"),expired=false;
+    while(orb_now_ms()<start+(expiry?55000:38000)) {
         uint64_t now=orb_now_ms();
+        drop_offer=expiry && now>start+9000 && now<start+32000;
+        stale_seen=expiry?now<start+9000:stale_seen;
         orb_rdv_step(&n->rdv,now);
         auto_step(n,now);
         if (me!=2) {
@@ -53,6 +77,12 @@ int main(int argc,char **argv) {
                 return 0;
             }
             auto_peer *p=auto_slot(n,n->peers->node_pk,false);
+            if (expiry && p && p->last && p->last+AUTO_LEASE<now && drop_offer) {
+                assert(!p->s && !p->binding.active);
+                expired=true;
+            }
+            if (p && now>=next) fprintf(stderr,"%d aware=%d v4=%d v6=%d listener=%d round=%u binding=%d\n",
+                me,p->aware,p->v4,p->v6,p->s && p->s->listen,p->round,p->binding.active);
             if (p && p->mapped) {
                 seen=true;
                 if (!strcmp(argv[3],"changed") && !changed) {
@@ -75,6 +105,9 @@ int main(int argc,char **argv) {
             if (orb_tcp_path(n,n->peers)) {
                 if (!strcmp(argv[3],"dependent") || !strcmp(argv[3],"legacy") || !strcmp(argv[3],"offline")) return 4;
                 assert(p && p->s && p->s->link.confirmed);
+                if (expiry) assert(expired);
+                if (omit_seen || stale_seen || expiry || !strcmp(argv[3],"overlap"))
+                    assert(p->mapped && p->s->simultaneous && !tcp_route(n,n->peers));
                 if (!strcmp(argv[3],"changed")) assert(changed && p->mapped);
                 if (!strcmp(argv[3],"stun") || !strcmp(argv[3],"forced")) assert(!tcp_route(n,n->peers) && p->via==UINT32_MAX && p->mapped && p->s->simultaneous);
                 if (!strcmp(argv[3],"stable")) assert(p->mapped && p->s->simultaneous);

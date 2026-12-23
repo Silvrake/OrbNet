@@ -3,6 +3,18 @@ import { uiText as t } from './language.jsx';
 import { api } from './api.js';
 
 const labels = {
+  listenTimeout: "监听等待超时",
+  visibility: "候选可见性未确认",
+  dial: "正在拨号",
+  authenticate: "正在验证对端身份",
+  sync: "等待同时打开",
+  listen: "正在监听",
+  unknown: "对端未回报可见性",
+  expired: "可见性已过期",
+  none: "对端无可用地址族",
+  both: "对端可见双栈",
+  ipv4: "对端可见 IPv4",
+  ipv6: "对端可见 IPv6",
   stunWait: "正在查询 TCP STUN 服务",
   stunDown: "TCP STUN 服务不可用或响应无效",
   stunPeer: "等待对方的 TCP 映射",
@@ -48,9 +60,10 @@ export default function TcpRelay({ config, online, refresh }) {
   const locked = !online || !config || c.environment || busy;
   const options = c.relays;
   const [target,setTarget] = useState('');
+  const details=x=>[x.visibility,x.lastHostFailure].filter(k=>k && k!==x.reason && k!==x.state && labels[k]).map(k=>' · '+t(labels[k])).join('');
   const test=c.trial;
   const peers=c.direct?.peers || [];
-  const trialReason=test?.state==='connecting'?'正在连接直连端口':labels[test?.state];
+  const trialReason=test?.state==='connecting'?(labels[test.phase] || '正在连接直连端口'):labels[test?.state];
   const edit = (mode, enabled) => {
     setError('');
     if (!enabled && c.mode === mode) return apply({ mode: 'off' });
@@ -75,7 +88,7 @@ export default function TcpRelay({ config, online, refresh }) {
       <strong>{t('强制 TCP 直连测试')}</strong>
       {test.key ? <>
         <b role="status">{peers.find(p=>p.key===test.key)?.name || test.key.slice(0,8)} · {test.seconds} {t('秒后恢复自动选路')}</b>
-        <span>{test.path || t('未建立直连')} · {t(trialReason || '等待加密信令')} · {t('已排队')} {test.packets}</span>
+        <span>{test.path || t('未建立直连')} · {t(trialReason || '等待加密信令')}{!test.path && details(test)} · {t('已排队')} {test.packets}</span>
         <button className="btn" disabled={busy} onClick={()=>apply({trial:false})}>{t('立即结束')}</button>
       </> : <>
         <small>{t('仅限本机发往所选设备的流量。直连失败将中断目标业务，失败时不会回退。测试不会开启监听。请在对端启用自动 TCP 直连。')} 60 {t('秒后恢复自动选路')}</small>
@@ -109,7 +122,7 @@ export default function TcpRelay({ config, online, refresh }) {
         {c.autoRelayError && ' · ' + t(labels[c.autoRelayError] || c.autoRelayError)}
         {c.autoError && ' · ' + t(labels[c.autoError] || c.autoError)}
       </small>}
-      {c.autoIssues?.map((issue,i)=><small key={i}>{issue.name} · {t(labels[issue.reason] || issue.reason)}</small>)}
+      {c.autoIssues?.map((issue,i)=><small key={i}>{issue.name} · {t(labels[issue.reason] || issue.reason)}{details(issue)}</small>)}
       <strong>{t('高级手动配置')}</strong>
     </>}
     {c.direct && <Direct config={c.direct} locked={!online || busy} refresh={refresh} />}

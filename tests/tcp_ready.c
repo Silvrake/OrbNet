@@ -47,7 +47,7 @@ static void failure(bool timeout) {
     assert(p.binding.code==(timeout?WSAETIMEDOUT:WSAECONNREFUSED));
     cJSON *item=cJSON_CreateObject();
     binding_status(item,&p,p.error);
-    assert(cJSON_GetArraySize(item)==3);
+    assert(cJSON_GetArraySize(item)==5);
     printf("PASS %s code=%d elapsed=%llu ms\n",p.binding.stage,p.binding.code,
            (unsigned long long)p.binding.elapsed);
     cJSON_Delete(item);

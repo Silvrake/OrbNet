@@ -34,7 +34,7 @@ typedef int orb_sock_t;
 #include <stdarg.h>
 #include <time.h>
 
-#define ORBNET_VERSION        "2.2.7"
+#define ORBNET_VERSION        "2.2.8"
 #define ORBNET_BRAND          "OrbNet"
 #define ORBNET_INVITE_PREFIX  "orbnet2-"
 #define ORBNET_ROOT_PREFIX    "orbroot1-"

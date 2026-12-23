@@ -12,7 +12,8 @@ typedef struct {
     struct sockaddr_in source, target, remote_map;
     tcp_binding binding;
     bool stun;
-    uint64_t remote_valid;
+    uint64_t remote_valid, host_since, map_until;
+    const char *last_failure;
     const char *error;
     char ip[46];
     unsigned port;
@@ -264,7 +265,7 @@ static void auto_publish(orb_node_t *n,auto_peer *p,uint64_t now) {
     cJSON_AddStringToObject(j,"tcp2",root);
     cJSON_AddBoolToObject(j,"direct",(n->auto_direct || trial_peer(n,p->key)) && n->state.settings.allow_direct);
     cJSON_AddBoolToObject(j,"accept",auto_accept(n));
-    if (p->last) {
+    if (p->last && p->last+AUTO_LEASE>=now) {
         cJSON_AddBoolToObject(j,"seen4",p->v4 && *v4);
         cJSON_AddBoolToObject(j,"seen6",p->v6 && *v6);
     }
@@ -308,8 +309,8 @@ static void auto_publish(orb_node_t *n,auto_peer *p,uint64_t now) {
     free(msg);
 }
 
-/* Only the common authenticated relay supplies the dial address. MQTT
- * coordinates the attempt and names the witness, never an arbitrary port. */
+/* Use observations from the shared relay or short-lived STUN offers from
+ * the authenticated peer. Both paths share endpoint and timing checks. */
 static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t now) {
     if (p->s && p->s->link.confirmed) return true;
     struct tcp_relay *t=tcp_choice(n,pc);
@@ -432,14 +433,35 @@ static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t n
         (n->stream && !memcmp(p->key,n->stream->key,32)) ||
         (now>p->last+AUTO_LEASE && !(p->s && p->s->link.confirmed))) {
         if (p->s || p->binding.active) auto_close_stream(p);
-        if (p->error && !strncmp(p->error,"stun",4)) p->error=NULL;
+        p->error=NULL;
         p->binding.stage=NULL;
+        p->host_since=p->map_until=0;
+        p->last_failure=NULL;
         return;
     }
     bool remote_ok=(p->v4 && n->direct.lan_count) || (p->v6 && !IN6_IS_ADDR_UNSPECIFIED(&n->direct.local6.sin6_addr));
     bool passive=auto_accept(n) && (!p->aware || p->sees4 || p->sees6);
     bool needs_map=(!remote_ok && !passive) ||
         (!p->accept && p->aware && !p->sees4 && !p->sees6);
+    /* Visibility describes candidate filtering, not actual reachability.
+     * Bound host-only attempts even when a peer keeps claiming visibility
+     * on a different LAN with overlapping prefixes. Never preempt an
+     * authenticated stream or an in-progress authentication. */
+    if (!p->host_since) p->host_since=now;
+    if (p->map_until && now>=p->map_until && !p->mapped) {
+        p->map_until=0;
+        p->host_since=now;
+    }
+    if (p->stun && !n->loopback_test_mode && !p->mapped &&
+        (!p->s || (p->s->link.fd==ORB_INVALID_SOCK && !p->s->simultaneous)) &&
+        (now>=p->host_since+10000 || p->remote_valid>now || p->map_until>now)) {
+        if (!p->map_until) p->map_until=now+25000;
+        if (p->s) {
+            p->last_failure=now>=p->rotate || now>=p->host_since+10000?"listenTimeout":"visibility";
+            auto_close_stream(p);
+        } else if (!p->last_failure) p->last_failure="visibility";
+        needs_map=true;
+    }
     if (p->s && p->s->listen && !p->s->link.confirmed && p->aware &&
         (p->s->address.ss_family==AF_INET ? !p->sees4 : !p->sees6))
         auto_close_stream(p);
@@ -525,13 +547,20 @@ static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t n
             s->listener=ORB_INVALID_SOCK;
         }
         binding_close(&p->binding);
+        p->host_since=p->map_until=0;
+        p->last_failure=NULL;
         p->error=NULL;
         if (now-s->link.opened>5000) p->failures=0;
         return;
     }
     if (!s->error && now<p->rotate) return;
 retry:
-    p->error=p->mapped?(p->s->error && !strcmp(p->s->error,"handshake")?"mapAuth":"mapFailed"):p->s->error?p->s->error:"connect";
+    if (!p->mapped) {
+        if (p->s->error) p->last_failure=p->s->error;
+        else if (p->s->listen) p->last_failure=now>=p->rotate?"listenTimeout":"bind";
+        else p->last_failure=p->s->simultaneous?"sync":"connect";
+    }
+    p->error=p->mapped?(p->s->error && !strcmp(p->s->error,"handshake")?"mapAuth":"mapFailed"):p->last_failure;
     auto_close_stream(p);
     p->round++;
     p->retry=now+(1000u<<p->failures);
@@ -675,7 +704,17 @@ static const char *auto_set(orb_node_t *n,const cJSON *req) {
 }
 
 static void binding_status(cJSON *o,const auto_peer *p,const char *reason) {
-    if (!p || !p->binding.stage || strcmp(reason,"stunDown")) return;
+    if (!p) return;
+    const struct tcp_direct *s=p->s;
+    const char *phase=s && s->link.confirmed?"ready":
+        s && s->link.fd!=ORB_INVALID_SOCK?(s->link.connecting?"dial":"authenticate"):
+        s && s->listen?"listen":s && s->simultaneous?"sync":
+        p->binding.active?"mapping":reason;
+    cJSON_AddStringToObject(o,"phase",phase);
+    cJSON_AddStringToObject(o,"visibility",!p->last || p->last+AUTO_LEASE<orb_now_ms()?"expired":
+        !p->aware?"unknown":p->sees4?(p->sees6?"both":"ipv4"):p->sees6?"ipv6":"none");
+    if (p->last_failure) cJSON_AddStringToObject(o,"lastHostFailure",p->last_failure);
+    if (!p->binding.stage || strcmp(reason,"stunDown")) return;
     cJSON_AddStringToObject(o,"stage",p->binding.stage);
     cJSON_AddNumberToObject(o,"systemCode",p->binding.code);
     cJSON_AddNumberToObject(o,"elapsedMs",(double)p->binding.elapsed);
@@ -689,8 +728,9 @@ static void auto_status(const orb_node_t *n,cJSON *o) {
         const orb_peer_conn_t *pc=find_peer_by_id4((orb_node_t *)n,orb_node_id4(n->trial_key));
         const char *path=orb_tcp_path(n,pc);
         const struct tcp_direct *s=auto_stream(n,pc);
-        const char *state=path ? "ready" : s && s->error ? s->error : p && p->error ? p->error :
-            !p || !p->last || now>p->last+AUTO_LEASE ? "signal" : !p->direct ? "remote" : "connecting";
+        const char *state=path ? "ready" :
+            !p || !p->last || now>p->last+AUTO_LEASE ? "signal" : !p->direct ? "remote" :
+            s && s->error ? s->error : p->error ? p->error : "connecting";
         char hex[65]; orb_hex_encode(n->trial_key,32,hex);
         cJSON_AddStringToObject(test,"key",hex);
         cJSON_AddStringToObject(test,"state",state);
@@ -712,13 +752,17 @@ static void auto_status(const orb_node_t *n,cJSON *o) {
     for (int i=0;i<AUTO_PEERS;i++) {
         const auto_peer *p=&n->automatic->peers[i];
         if (p->s && p->s->link.confirmed) direct++;
-        if (n->auto_direct && p->direct && p->error && p->last+AUTO_LEASE>=orb_now_ms()) {
+        if (n->auto_direct && p->direct && (p->error || (p->s && !p->s->link.confirmed)) &&
+            p->last+AUTO_LEASE>=orb_now_ms()) {
+            const char *reason=p->error?p->error:
+                p->s->link.fd!=ORB_INVALID_SOCK?(p->s->link.connecting?"dial":"authenticate"):
+                p->s->listen?"listening":"sync";
             const orb_member_info_t *m=orb_state_find_member(&n->state,p->key);
             if (!m || !tcp_permitted(n,p->key)) continue;
             cJSON *item=cJSON_CreateObject();
             cJSON_AddStringToObject(item,"name",m->name);
-            cJSON_AddStringToObject(item,"reason",p->error);
-            binding_status(item,p,p->error);
+            cJSON_AddStringToObject(item,"reason",reason);
+            binding_status(item,p,reason);
             cJSON_AddItemToArray(issues,item);
         }
     }
