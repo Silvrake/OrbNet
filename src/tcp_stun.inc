@@ -1,5 +1,3 @@
-/* RFC 8489 Binding over a nonblocking IPv4 TCP stream. Keep the connected
- * descriptor alive until simultaneous open completes or the lease lapses. */
 typedef struct {
     orb_sock_t fd;
     bool active,connected;
@@ -9,6 +7,8 @@ typedef struct {
     unsigned attempts, sent, got, replies;
     unsigned service;
     bool selected;
+    tcp_servers *pool;
+    const char *probe_address;
 #ifdef _WIN32
     bool managed_tun;
     NET_IFINDEX uplink;
@@ -88,22 +88,40 @@ static bool binding_pin(orb_sock_t fd,NET_IFINDEX index) {
 }
 #endif
 
+static const char *default_tcp_stun[]={"46.225.95.169:3478","147.182.188.245:3478"};
+static unsigned server_score(server_stats a) {
+    return a.attempts?(unsigned)(100ull*a.successes*400/a.attempts/(400ull+a.ms)):0;
+}
+
 static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *changed) {
     const char *stage="config";
     int code=0;
+    /* A complete Binding response is a short-lived hint, never proof of
+     * reachability. Keep the descriptor for port ownership only. No second
+     * transaction and no extension of the deadline on a closed server. */
+    if (b->valid>now) return true;
+    if (b->valid) binding_close(b);
     if (now<b->retry) return false;
     if (!b->active) {
         b->stage=NULL;
         b->started=now;
         b->sent=b->got=0;
         /* Numeric snapshots avoid blocking the node loop on DNS. */
-        const char *cfg=getenv("ORBNET_TCP_STUN");
-        if (!b->selected) {
-            b->service=b->attempts%2;
-            b->selected=true;
+        const char *cfg=b->probe_address?b->probe_address:getenv("ORBNET_TCP_STUN");
+        unsigned count=b->pool && b->pool->count?b->pool->count:2;
+        if (!b->selected && b->pool) {
+            unsigned best=0;
+            for (unsigned i=0;i<count;i++) {
+                server_stats a=b->pool->stats[i];
+                unsigned score=a.attempts?server_score(a):101;
+                if (!i || score>best) { best=score; b->service=i; }
+            }
         }
+        b->service%=count;
+        b->selected=false;
         b->replies=0;
-        const char *ip=b->service?"147.182.188.245":"46.225.95.169";
+        if (!cfg || !*cfg) cfg=b->pool && b->pool->count?b->pool->stun[b->service]:default_tcp_stun[b->service];
+        const char *ip=NULL;
         char host[16],tail;
         unsigned port=3478;
         if (cfg && *cfg) {
@@ -121,7 +139,7 @@ static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *chan
         stage="prepare";
         if (!tcp_prepare(b->fd) || !tcp_share(b->fd)) goto os_fail;
 #ifdef _WIN32
-        b->uplink=b->managed_tun && !(cfg && *cfg)?binding_uplink(&b->server):0;
+        b->uplink=b->managed_tun && !(getenv("ORBNET_TCP_STUN") && *getenv("ORBNET_TCP_STUN"))?binding_uplink(&b->server):0;
         stage="interface";
         if (!binding_pin(b->fd,b->uplink)) goto os_fail;
 #endif
@@ -146,20 +164,7 @@ static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *chan
         if (!observed_endpoint(b->fd,&b->local,true)) goto fail;
         b->connected=true;
     }
-    /* Poll FIN between responses, including the final tick before dialing.
-     * No unsolicited data is valid on this dedicated Binding connection. */
-    if (!b->deadline && b->valid) {
-        char byte;
-        int n=recv(b->fd,&byte,1,MSG_PEEK);
-        stage="idle";
-        if (n<0 && !tcp_pending()) goto os_fail;
-        if (n>=0) {
-            stage=n?"unexpected":"eof";
-            goto fail;
-        }
-    }
-    if (now>=b->refresh) {
-        if (b->refresh) b->started=now;
+    if (!b->refresh) {
         stage="transaction";
         memcpy(b->request,"\0\1\0\0\x21\x12\xa4\x42",8);
         if (!orb_random_bytes(b->request+8,12)) goto fail;
@@ -196,9 +201,17 @@ static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *chan
     if (!binding_decode(b,&out)) goto fail;
     *changed=!b->valid || !orb_sockaddr_equal(&b->external,&out);
     b->external=out;
-    b->valid=now+11000;
+    b->valid=now+10000;
     b->deadline=0;
-    if (++b->replies>=2) b->attempts=0;
+    b->replies++;
+    b->attempts=0;
+    if (b->pool) {
+        server_stats *a=&b->pool->stats[b->service];
+        a->attempts++;
+        a->successes++;
+        unsigned ms=now>b->started?(unsigned)(now-b->started):1;
+        a->ms=a->successes==1?ms:(3*a->ms+ms)/4;
+    }
     return true;
 os_fail:
     code=tcp_os_error();
@@ -209,7 +222,9 @@ fail:
     binding_close(b);
     b->retry=now+(1000u<<(b->attempts<4?b->attempts:4));
     if (b->replies && b->retry<now+4000) b->retry=now+4000;
-    b->service^=1;
+    if (b->pool) b->pool->stats[b->service].attempts++;
+    b->service=(b->service+1)%(b->pool && b->pool->count?b->pool->count:2);
+    b->selected=true;
     if (b->attempts<16) b->attempts++;
     *why="stunDown";
     return false;

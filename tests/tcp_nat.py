@@ -131,8 +131,7 @@ try:
                 pid,status=os.waitpid(clients[i],os.WNOHANG)
                 if pid:results[i]=status
     assert results=={0:0,1:0},results
-    if os.getenv('HOLD')=='0':assert not syns
-    elif mode in ('stable','dependent','changed','refresh','replace','oldmap','expiry','missing','partial','stale','overlap','forced','stun'):assert syns=={0,1}
+    if mode in ('stable','dependent','changed','refresh','replace','oldmap','expiry','missing','partial','stale','overlap','forced','stun'):assert syns=={0,1}
     if mode in ('expiredmap','offline','legacy','invalid'):assert not syns
     print('PASS',mode,'two isolated peer stacks, TCP SYN sources',len(syns),flush=True)
 finally:

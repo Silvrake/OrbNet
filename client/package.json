@@ -1,6 +1,6 @@
 {
   "name": "orbnet-windows-client",
-  "version": "2.2.10",
+  "version": "2.2.11",
   "description": "OrbNet Decentralized P2P Mesh Windows Client (Clash-Verge Style)",
   "main": "electron/main.cjs",
   "scripts": {

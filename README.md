@@ -16,7 +16,7 @@ OrbNet 通过加密的对等连接让不同网络中的设备互访。Windows、
 
 | 目标 | 命令 | 源码 ZIP 解压后的输出 |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.10-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.11-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -54,6 +54,8 @@ Windows 和 macOS 共用桌面控制台和 Mihomo（Clash Meta）配置管理。
 Mac 从用户目录的调试版升级时，先在菜单栏退出旧实例，确认系统代理已恢复，再打开 `/Applications/OrbNet.app`。保留 `~/.orbnet` 中的成员身份和配置。启用系统代理前，请先导入可信配置并确认本地代理可用。默认构建的 Mac 安装包未签名、未公证，详见 [macOS 构建与验收](macos/README.md)。
 
 ## Windows 正式版
+
+Windows 2.2.11 测试版可在实验设置的“服务器选择与评分”里导入 JSON 候选清单。文件包含 tcpStun 和 mqtt 两个字符串数组，分别使用 IPv4:端口和主机名:端口。清单独立分发，新增候选默认关闭。手动测速会访问全部候选。TCP STUN 可选 1 至 8 台，MQTT 可选 1 至 4 台。两端应保留共同的 MQTT 服务器，修改 MQTT 后重启应用。服务器评分综合本次运行的成功率和响应耗时，不能保证打洞成功。一次有效的 TCP Binding 回复只提供最长 10 秒的候选，双方在有效期内最多同端口拨号三次，完成身份认证后才传输数据。
 
 Windows 2.2.10 新增智能择优、TCP 优先和 UDP 优先。智能模式在两条直连可用时比较平滑往返延迟，相同则优先 TCP。
 

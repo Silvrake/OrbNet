@@ -81,10 +81,11 @@ int main(int argc,char **argv) {
     bool refresh=!strcmp(argv[3],"refresh"),replaced=!strcmp(argv[3],"replace");
     expired_map=!strcmp(argv[3],"expiredmap");
     old_offer=!strcmp(argv[3],"oldmap") && me;
-    unsigned local_port=0,remote_port=0,replies=0;
+    unsigned remote_port=0,replies=0;
+    uint64_t previous_lease=0;
     while(orb_now_ms()<start+(expiry?55000:38000)) {
         uint64_t now=orb_now_ms();
-        hide_map=refresh && now<start+20000;
+        hide_map=(refresh && now<start+20000) || (replaced && !me && !changed);
         drop_offer=expiry && now>start+9000 && now<start+32000;
         stale_seen=expiry?now<start+9000:stale_seen;
         orb_rdv_step(&n->rdv,now);
@@ -100,9 +101,11 @@ int main(int argc,char **argv) {
             }
             auto_peer *p=auto_slot(n,n->peers->node_pk,false);
             if (p && p->binding.valid && (refresh || (replaced && !me))) {
-                if (!local_port) local_port=p->binding.local.sin_port;
-                assert(local_port==p->binding.local.sin_port);
-                replies=p->binding.replies;
+                assert(p->binding.replies==1);
+                if (p->binding.valid!=previous_lease) {
+                    previous_lease=p->binding.valid;
+                    replies++;
+                }
                 if (p->remote_valid>now) {
                     if (!remote_port) remote_port=p->remote_map.sin_port;
                     if (remote_port!=p->remote_map.sin_port) changed=true;
@@ -116,12 +119,6 @@ int main(int argc,char **argv) {
                 me,p->aware,p->v4,p->v6,p->s && p->s->listen,p->round,p->binding.active);
             if (expired_map && p && p->binding.valid && now>start+14000) {
                 assert(!p->remote_valid && !p->mapped && !seen);
-                return 0;
-            }
-            if (getenv("HOLD") && !strcmp(getenv("HOLD"),"0") && now>start+15000 &&
-                p && !p->binding.active && !p->binding.valid && !p->mapped && p->binding.stage &&
-                !strcmp(p->binding.stage,"eof") && p->binding.attempts>=2) {
-                fprintf(stderr,"PASS closed service withdrawn and backed off\n");
                 return 0;
             }
             if (p && p->mapped) {
@@ -147,7 +144,7 @@ int main(int argc,char **argv) {
                 if (!strcmp(argv[3],"dependent") || !strcmp(argv[3],"legacy") || !strcmp(argv[3],"offline")) return 4;
                 assert(p && p->s && p->s->link.confirmed);
                 if (expiry) assert(expired);
-                if (refresh) assert(replies>=3);
+                if (refresh) assert(replies>=2);
                 if (replaced && !me) assert(changed);
                 if (omit_seen || stale_seen || expiry || !strcmp(argv[3],"overlap"))
                     assert(p->mapped && p->s->simultaneous && !tcp_route(n,n->peers));

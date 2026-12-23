@@ -53,6 +53,60 @@ function tcpValid(ip, port) {
     && +parts[0] > 0 && +parts[0] < 224 && /^\d{1,5}$/.test(port) && +port > 0 && +port <= 65535;
 }
 
+function ServerPicker({c, apply, disabled}) {
+  const [draft,setDraft]=useState(null);
+  const [message,setMessage]=useState('');
+  const rows=c.servers || [];
+  const selected=draft ?? rows.filter(x=>x.selected).map(x=>x.address);
+  const count=mqtt=>rows.filter(x=>x.mqtt===mqtt && selected.includes(x.address)).length;
+  const valid=count(true)>0 && count(true)<=4 && count(false)>0 && count(false)<=8;
+  async function importFile(e) {
+    const file=e.target.files?.[0];
+    e.target.value='';
+    if (!file) return;
+    try {
+      if (file.size>32768) throw Error();
+      const data=JSON.parse(await file.text());
+      if (![data.tcpStun,data.mqtt].every(x=>Array.isArray(x) && x.length && x.every(v=>typeof v==='string'))) throw Error();
+      if (await apply({automatic:'importServers',value:{tcpStun:data.tcpStun,mqtt:data.mqtt}})) {
+        setMessage(t('已合并候选列表，新增服务器默认不启用。'));
+        setDraft(null);
+      }
+    } catch { setMessage(t('候选文件无效，请选择 JSON 文件。')); }
+  }
+  return <details>
+    <summary style={{cursor:'pointer',fontWeight:600}}>{t('服务器选择与评分')}</summary>
+    <div style={{display:'grid',gap:10,paddingTop:12}}>
+      <label>{t('导入候选清单')} <input type="file" accept=".json,application/json" disabled={disabled || c.testing} onChange={importFile}/></label>
+      {message && <small role="status">{message}</small>}
+      {!!rows.length && <>
+        <small>{t('测速会依次访问所有候选。评分结合本次运行的响应耗时和成功率，满分 100。')}</small>
+        <div><button disabled={disabled || c.testing || c.cooldown} onClick={()=>apply({automatic:'measure'})}>
+          {t(c.testing?'测速中…':c.cooldown?'请稍后再测':'全部测速')}</button></div>
+        {[false,true].map(mqtt=><div key={String(mqtt)} style={{overflowX:'auto'}}>
+          <b>{mqtt?'MQTT':'TCP STUN'} · {count(mqtt)}/{mqtt?4:8}</b>
+          <table style={{width:'100%',textAlign:'left',fontVariantNumeric:'tabular-nums'}}>
+            <thead><tr>{['服务器','评分','耗时','成功/尝试','状态'].map(x=><th key={x}>{t(x)}</th>)}</tr></thead>
+            <tbody>{rows.filter(x=>x.mqtt===mqtt).sort((a,b)=>(b.score??-1)-(a.score??-1)).map(x=>
+              <tr key={x.address}>
+                <td><label><input type="checkbox" checked={selected.includes(x.address)} disabled={disabled}
+                  onChange={e=>setDraft(e.target.checked?[...selected,x.address]:selected.filter(v=>v!==x.address))}/> {x.address}</label></td>
+                <td>{x.score??t('待测')}</td><td>{x.ms?x.ms+' ms':'—'}</td><td>{x.successes}/{x.attempts}</td>
+                <td>{x.connected?t('已连接'):x.active?t('已启用'):'—'}</td>
+              </tr>)}</tbody>
+          </table>
+        </div>)}
+        <small>{t('各选至少一台。TCP STUN 保存后生效，MQTT 重启后生效，两端需保留共同的 MQTT 服务器。')}</small>
+        {c.stunOverride && <small>{t('当前 TCP STUN 由环境变量指定。')}</small>}
+        {rows.some(x=>x.selected!==x.active) && <b>{t('已保存，等待重启')}</b>}
+        <div><button disabled={disabled || !draft || !valid} onClick={async()=>{
+          if (await apply({automatic:'servers',value:selected})) setDraft(null);
+        }}>{t('保存服务器选择')}</button></div>
+      </>}
+    </div>
+  </details>;
+}
+
 export default function TcpRelay({ config, online, refresh }) {
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -79,6 +133,7 @@ export default function TcpRelay({ config, online, refresh }) {
       setDraft(null);
       setError('');
       await refresh();
+      return true;
     } catch { setError('save'); }
     finally { setBusy(false); }
   };
@@ -95,6 +150,7 @@ export default function TcpRelay({ config, online, refresh }) {
       <small>{t('智能模式选择平均延迟更低的直连，延迟相同优先 TCP。首选线路不可用时自动回退。')}</small>
       {!c.autoDirect && <div><small>{t('要自动建立 TCP 备用线路，请在两端开启自动 TCP 直连。')}</small></div>}
     </fieldset>
+    <ServerPicker c={c} apply={apply} disabled={!online || !config || busy}/>
     {test && <div style={{display:'grid',gap:10,padding:16,border:'1px solid var(--border)',borderRadius:12}}>
       <strong>{t('强制 TCP 直连测试')}</strong>
       {test.key ? <>

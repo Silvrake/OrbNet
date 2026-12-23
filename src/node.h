@@ -13,6 +13,26 @@
 #include "relay.h"
 #include "tun_win.h"
 
+enum { TCP_STUN_LIMIT=8, CATALOG_LIMIT=64 };
+typedef struct { unsigned attempts, successes, ms; } server_stats;
+typedef struct {
+    char stun[TCP_STUN_LIMIT][96];
+    unsigned count;
+    server_stats stats[TCP_STUN_LIMIT];
+} tcp_servers;
+
+typedef struct {
+    char address[96];
+    bool mqtt, selected, active;
+    server_stats test;
+} server_choice;
+typedef struct {
+    server_choice entries[CATALOG_LIMIT];
+    unsigned count;
+    struct server_probe *probe;
+    uint64_t next_test;
+} server_catalog;
+
 typedef struct { uint32_t via[3]; unsigned count; } orb_path_t;
 
 typedef struct {
@@ -142,6 +162,8 @@ typedef struct {
     uint64_t           last_caps_req_ms;
     char               override_mqtts[ORBNET_MAX_BROKERS][96];
     size_t             override_mqtt_count;
+    tcp_servers        tcp_servers;
+    server_catalog     catalog;
 
     /* Network state & join workflow */
     bool               joined;

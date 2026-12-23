@@ -17,6 +17,11 @@ const assert = require('node:assert/strict');
           const body=req.postDataJSON();
           calls.push(body);
           if ('trial' in body) tcpRelay.trial=body.trial?{key,state:'ready',seconds:59,packets:1,path:'TCP IPv4'}:{};
+          else if (body.automatic==='importServers') tcpRelay.servers=[
+            {address:'192.0.2.1:3478',mqtt:false,selected:true,active:true,attempts:1,successes:1,score:90,ms:44},
+            {address:'192.0.2.2:3478',mqtt:false,selected:false,active:false,attempts:0,successes:0},
+            {address:'broker.example:1883',mqtt:true,selected:true,active:true,attempts:0,successes:0}];
+          else if (body.automatic==='servers') tcpRelay.servers.forEach(x=>x.selected=body.value.includes(x.address));
           else if (body.automatic==='preference') tcpRelay.preference=body.value;
           else if (body.automatic) tcpRelay[body.automatic==='direct'?'autoDirect':'autoRelay']=body.enabled;
           else if (body.direct) Object.assign(tcpRelay.direct,body);
@@ -35,6 +40,17 @@ const assert = require('node:assert/strict');
       await page.getByText(/No visibility report · Listener timed out|对端未回报可见性 · 监听等待超时/).first().waitFor({timeout:5000});
       await page.getByText(/Mapping service closed the connection|映射服务已关闭连接/).first().waitFor({timeout:5000});
       await page.getByText(/Mapping observed[,，] *awaiting direct authentication|已观测映射，等待直连认证/i).first().waitFor({timeout:5000});
+      const picker=card.locator('details').filter({has:page.locator('input[type=file]')});
+      await picker.locator('summary').click();
+      const file={tcpStun:['192.0.2.1:3478','192.0.2.2:3478'],mqtt:['broker.example:1883']};
+      await picker.locator('input[type=file]').setInputFiles({name:'servers.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(file))});
+      await picker.getByText('44 ms').waitFor({timeout:5000});
+      assert.deepEqual(calls.pop(),{automatic:'importServers',value:file});
+      await picker.getByText('192.0.2.2:3478').click();
+      await picker.locator('button').last().click();
+      await page.waitForTimeout(300);
+      assert.equal(calls.pop().automatic,'servers');
+      await picker.locator('summary').click();
       for (const value of ['tcp','udp','smart']) {
         const radio=card.locator('input[name=transportPreference][value='+value+']');
         await radio.click();

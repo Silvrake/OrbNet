@@ -19,6 +19,7 @@ typedef struct {
     orb_sock_t      sock;
     bool            tcp_connecting;
     bool            mqtt_connected;
+    unsigned        attempts, successes, connect_ms;
     uint64_t        last_attempt_ms;
     uint64_t        last_ping_ms;
     uint64_t        last_rx_ms;

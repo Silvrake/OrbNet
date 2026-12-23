@@ -159,6 +159,27 @@ int main(void) {
     assert(!prefer_tcp(policy,peer,1000));
     free(peer); free(policy);
     puts("PASS transport preference, equal RTT and missed probes");
+    server_catalog catalog={0};
+    cJSON *file=cJSON_Parse("{\"tcpStun\":[\"192.0.2.1:3478\"],\"mqtt\":[\"broker.example:1883\"]}");
+    assert(catalog_parse(&catalog,file) && catalog.count==2 && !catalog.entries[0].selected);
+    assert(catalog_parse(&catalog,file) && catalog.count==2);
+    assert(!catalog_add(&catalog,"127.0.0.1:3478",false,false));
+    assert(!catalog_add(&catalog,"invalid",true,false));
+    cJSON *list=cJSON_Parse("[\"192.0.2.1:3478\",\"broker.example:1883\"]");
+    assert(catalog_select(&catalog,list));
+    cJSON_DeleteItemFromArray(list,0);
+    assert(!catalog_select(&catalog,list) && catalog.entries[0].selected);
+    cJSON_Delete(list);
+    cJSON_Delete(file);
+    assert(server_score((server_stats){3,3,20})>server_score((server_stats){3,2,20}));
+    assert(server_score((server_stats){3,3,20})>server_score((server_stats){3,3,400}));
+    tcp_binding hint={.valid=1000,.replies=1};
+    const char *reason=NULL;
+    bool changed=false;
+    assert(binding_step(&hint,999,&reason,&changed) && hint.valid==1000);
+    binding_close(&hint);
+    assert(!hint.valid);
+    puts("PASS catalog validation, scoring and bounded one-shot hint");
 #ifdef _WIN32
     WSADATA w; assert(!WSAStartup(MAKEWORD(2,2),&w));
 #endif

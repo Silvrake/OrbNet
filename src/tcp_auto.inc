@@ -6,7 +6,7 @@ enum { AUTO_PEERS=32, AUTO_LEASE=20000 };
 typedef struct {
     uint8_t key[32];
     uint64_t wire_last, last, publish, start, rotate, retry, remote_start;
-    unsigned failures, round;
+    unsigned failures, round, dials;
     bool direct, accept, v4, v6, aware, sees4, sees6, witness, mapped;
     uint64_t next_observe, map_valid;
     uint32_t via, offered_via;
@@ -340,6 +340,25 @@ static void auto_publish(orb_node_t *n,auto_peer *p,uint64_t now) {
     free(msg);
 }
 
+static bool mapped_bind(auto_peer *p,struct sockaddr_in local,uint32_t via) {
+    struct tcp_direct *s=p->s;
+#ifndef _WIN32
+    (void)via;
+#endif
+    s->listener=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+    if (s->listener==ORB_INVALID_SOCK || !tcp_prepare(s->listener) || !tcp_share(s->listener) ||
+#ifdef _WIN32
+        (via==UINT32_MAX && !binding_pin(s->listener,p->binding.uplink)) ||
+#endif
+        bind(s->listener,(void *)&local,sizeof(local))) {
+        tcp_close(s->listener);
+        s->listener=ORB_INVALID_SOCK;
+        return false;
+    }
+    return true;
+}
+
+
 /* Use observations from the shared relay or short-lived STUN offers from
  * the authenticated peer. Both paths share endpoint and timing checks. */
 static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t now) {
@@ -368,6 +387,8 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
         }
         p->binding.managed_tun=n->managed_meta_tun;
 #endif
+        const char *override=getenv("ORBNET_TCP_STUN");
+        p->binding.pool=override && *override?NULL:&n->tcp_servers;
         bool advertised=p->binding.valid!=0;
         if (!binding_step(&p->binding,now,&p->error,&changed)) {
             if (advertised) p->publish=0;
@@ -455,12 +476,8 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
     struct tcp_direct *s=p->s=stream_parse(spec);
     if (!s) return false;
     s->observed=true;
-    s->listener=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
-    if (s->listener==ORB_INVALID_SOCK || !tcp_prepare(s->listener) || !tcp_share(s->listener) ||
-#ifdef _WIN32
-        (via==UINT32_MAX && !binding_pin(s->listener,p->binding.uplink)) ||
-#endif
-        bind(s->listener,(void *)&local,sizeof(local))) {
+    p->dials=0;
+    if (!mapped_bind(p,local,via)) {
         auto_close_stream(p);
         p->retry=now+8000;
         p->error="mapBind";
@@ -568,9 +585,11 @@ static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t n
     if (s->simultaneous && s->listener!=ORB_INVALID_SOCK) {
         if (now<p->start) return;
         int af=s->address.ss_family;
-        if (p->start!=p->remote_start || now>p->start+1000) goto retry;
+        bool redial=p->mapped && p->dials;
+        if (!redial && (p->start!=p->remote_start || now>p->start+1000)) goto retry;
         if (p->mapped) {
-            if (p->via!=p->offered_via || p->map_valid<=now) goto retry;
+            if ((!redial && p->via!=p->offered_via) || p->map_valid<=now) goto retry;
+            p->dials++;
             memcpy(&s->address,&p->target,sizeof(p->target));
         } else {
             if (!p->port || !*p->ip) goto retry;
@@ -580,7 +599,7 @@ static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t n
             if (af==AF_INET) a->sin_port=htons(p->port); else b->sin6_port=htons(p->port);
         }
         if (connect(s->listener,(void *)&s->address,s->length) && !tcp_pending()) goto retry;
-        if (p->mapped && p->binding.active) binding_close(&p->binding);
+
         s->link.fd=s->listener;
         s->listener=ORB_INVALID_SOCK;
         s->link.direct=s->link.connecting=s->link.simultaneous=true;
@@ -603,15 +622,33 @@ static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t n
         if (now-s->link.opened>5000) p->failures=0;
         return;
     }
-    if (!s->error && now<p->rotate) return;
+    if (!s->error && now<p->rotate &&
+        !(p->mapped && p->via==UINT32_MAX && s->link.connecting && now>=s->link.opened+2600)) return;
 retry:
+    /* Retry only failed connects, never an established or authenticating link.
+     * Rebind the identical local endpoint, within the original pair of leases. */
+    if (p->mapped && p->via==UINT32_MAX && p->binding.valid>now+350 && p->dials && p->dials<3 &&
+        p->map_valid>now+350 && p->rotate>now+350 &&
+        p->remote_valid>now+350 && orb_sockaddr_equal(&p->target,&p->remote_map) &&
+        (p->s->link.connecting || (p->s->error && !strcmp(p->s->error,"connect")) ||
+         p->s->listener!=ORB_INVALID_SOCK)) {
+        tcp_drop(&p->s->link);
+        tcp_close(p->s->listener);
+        p->s->listener=ORB_INVALID_SOCK;
+        p->s->retry=0;
+        p->s->error=NULL;
+        if (mapped_bind(p,p->source,p->via)) {
+            p->retry=now+50+(now%51);
+            return;
+        }
+    }
     if (!p->mapped) {
         if (p->s->error) p->last_failure=p->s->error;
         else if (p->s->listen) p->last_failure=now>=p->rotate?"listenTimeout":"bind";
         else p->last_failure=p->s->simultaneous?"sync":"connect";
     }
     p->error=p->mapped?(p->s->error && !strcmp(p->s->error,"handshake")?"mapAuth":"mapFailed"):p->last_failure;
-    if (p->mapped && p->binding.valid>now) {
+    if (p->mapped && !p->dials && p->binding.valid>now) {
         auto_cancel_attempt(p);
         p->publish=0;
     } else auto_close_stream(p);
@@ -729,9 +766,14 @@ static void auto_step(orb_node_t *n,uint64_t now) {
     }
 }
 
+#include "server_probe.inc"
+
 static const char *auto_set(orb_node_t *n,const cJSON *req) {
     const char *field=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req,"automatic"));
     const cJSON *value=cJSON_GetObjectItemCaseSensitive(req,"enabled");
+    if (field && !strcmp(field,"importServers")) return catalog_import(n,req);
+    if (field && (!strcmp(field,"servers") || !strcmp(field,"measure")))
+        return catalog_set(n,req,!strcmp(field,"measure"));
     if (field && !strcmp(field,"preference")) {
         const char *v=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req,"value"));
         if (!v || (strcmp(v,"smart") && strcmp(v,"tcp") && strcmp(v,"udp"))) return "invalid";
@@ -768,6 +810,7 @@ static const char *auto_set(orb_node_t *n,const cJSON *req) {
 static void binding_status(cJSON *o,const auto_peer *p,const char *reason) {
     if (!p) return;
     const struct tcp_direct *s=p->s;
+    if (p->mapped) cJSON_AddNumberToObject(o,"dialAttempts",p->dials);
     const char *phase=s && s->link.confirmed?"ready":
         s && s->link.fd!=ORB_INVALID_SOCK?(s->link.connecting?"dial":"authenticate"):
         s && s->listen?"listen":s && s->simultaneous?"sync":
@@ -787,6 +830,7 @@ static void binding_status(cJSON *o,const auto_peer *p,const char *reason) {
 }
 
 static void auto_status(const orb_node_t *n,cJSON *o) {
+    catalog_status(n,o);
     uint64_t now=orb_now_ms();
     const tcp_clock *clock=n->automatic?&n->automatic->clock:NULL;
     cJSON_AddBoolToObject(o,"clockSynced",clock && clock->synced);

@@ -16,7 +16,7 @@ Install the tools below and run the command for your platform from the source ro
 
 | Target | Command | Output relative to the extracted source ZIP |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.10-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.11-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -54,6 +54,8 @@ Windows and macOS share the console and Mihomo (Clash Meta) profile manager. Mac
 When upgrading a Mac debug build in your home directory, quit it from the menu bar, check that the system proxy has been restored and open `/Applications/OrbNet.app`. Keep the identity and settings in `~/.orbnet`. Import a trusted profile and test the local proxy before enabling the system proxy. See the [macOS guide](macos/README.md).
 
 ## Windows release
+
+Windows 2.2.11 test builds support importing a separately distributed JSON file under Server selection and scores. Use two string arrays named tcpStun (IPv4:port) and mqtt (host:port). Imported additions are disabled by default. Test all contacts every candidate. Choose 1–8 TCP STUN servers and 1–4 MQTT brokers. Keep a common broker on both peers and restart after MQTT changes. Scores reflect response times and success rates in this session. They cannot predict NAT traversal. A valid TCP Binding reply supplies a candidate for at most 10 seconds. Peers can attempt up to three connects from the same port during the lease. Data requires authentication.
 
 Windows 2.2.10 adds Smart, Prefer TCP and Prefer UDP. Smart compares smoothed round-trip times when both direct paths are available and chooses TCP on ties.
 

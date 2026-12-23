@@ -186,6 +186,7 @@ static bool send_mqtt_connect(orb_mqtt_client_t *mc) {
 
 static bool start_tcp_connect(orb_mqtt_client_t *mc, uint64_t now_ms) {
     if (!mc->host[0]) return false;
+    mc->attempts++;
     mc->last_attempt_ms = now_ms;
 
     struct addrinfo hints, *res = NULL;
@@ -320,6 +321,10 @@ bool orb_mqtt_step(orb_mqtt_client_t *mc, uint64_t now_ms) {
 
         if (pkt_type == 2) { /* CONNACK */
             if (rem_len >= 2 && pl[1] == 0) {
+                if (!mc->mqtt_connected && mc->successes<mc->attempts) {
+                    mc->successes++;
+                    mc->connect_ms=now_ms>mc->last_attempt_ms?(unsigned)(now_ms-mc->last_attempt_ms):1;
+                }
                 mc->mqtt_connected = true;
                 mc->last_ping_ms = now_ms;
                 freshly_connected = true;

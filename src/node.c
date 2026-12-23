@@ -773,6 +773,8 @@ static void on_rdv_state(void *user, const uint8_t *enc_state, size_t enc_len) {
  * Config & Subsystem Lifecycle
  * ============================================================ */
 
+#include "server_catalog.inc"
+
 static bool load_node_config(orb_node_t *node) {
     char cpath[560];
     build_path(node, "node.json", cpath, sizeof(cpath));
@@ -789,6 +791,10 @@ static bool load_node_config(orb_node_t *node) {
     const cJSON *caps  = cJSON_GetObjectItemCaseSensitive(root, "caps");
     const cJSON *rdv   = cJSON_GetObjectItemCaseSensitive(root, "rdv");
     const cJSON *alt = cJSON_GetObjectItemCaseSensitive(root, "experimental_alt_ipv4");
+    server_catalog parsed={0};
+    if (catalog_parse(&parsed,cJSON_GetObjectItemCaseSensitive(root,"serverCatalog")) &&
+        catalog_select(&parsed,cJSON_GetObjectItemCaseSensitive(root,"serverSelection")))
+        node->catalog=parsed;
     const char *pref=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root,"transportPreference"));
     node->preference=pref && !strcmp(pref,"tcp")?PATH_TCP:pref && !strcmp(pref,"udp")?PATH_UDP:PATH_SMART;
     node->auto_direct=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root,"autoDirect"));
@@ -870,6 +876,17 @@ bool orb_node_save_config(const orb_node_t *node) {
     if (!node) return false;
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "net", node->joined ? node->state.net_root_pk_hex : "");
+    if (node->catalog.count) {
+        cJSON *catalog=cJSON_AddObjectToObject(root,"serverCatalog");
+        cJSON *tcpList=cJSON_AddArrayToObject(catalog,"tcpStun");
+        cJSON *mqttList=cJSON_AddArrayToObject(catalog,"mqtt");
+        cJSON *servers=cJSON_AddArrayToObject(root,"serverSelection");
+        for (unsigned i=0;i<node->catalog.count;i++) {
+            const server_choice *c=&node->catalog.entries[i];
+            cJSON_AddItemToArray(c->mqtt?mqttList:tcpList,cJSON_CreateString(c->address));
+            if (c->selected) cJSON_AddItemToArray(servers,cJSON_CreateString(c->address));
+        }
+    }
     cJSON_AddStringToObject(root,"transportPreference",node->preference==PATH_TCP?"tcp":node->preference==PATH_UDP?"udp":"smart");
     cJSON_AddBoolToObject(root,"autoDirect",node->auto_direct);
     cJSON_AddBoolToObject(root,"autoRelay",node->auto_relay);
@@ -956,6 +973,7 @@ bool orb_node_init(orb_node_t *node, const char *data_dir, uint16_t preferred_po
 #endif
 
     load_node_config(node);
+    catalog_activate(node);
     if (!node->alternate_configured) {
         const char *env = getenv("ORBNET_EXPERIMENTAL_ALT_IPV4");
         node->alternate_enabled = env && !strcmp(env, "1");
@@ -1039,6 +1057,13 @@ static void node_ensure_subsystems(orb_node_t *node) {
                                     node->override_mqtts : node->state.settings.mqtts;
         size_t bcnt = node->override_mqtt_count > 0 ?
                       node->override_mqtt_count : node->state.settings.mqtt_count;
+        char local[ORBNET_MAX_BROKERS][96];
+        size_t used=0;
+        for (unsigned i=0;i<node->catalog.count && used<ORBNET_MAX_BROKERS;i++) {
+            const server_choice *c=&node->catalog.entries[i];
+            if (c->mqtt && c->active) strcpy(local[used++],c->address);
+        }
+        if (used) { brokers=local; bcnt=used; }
         orb_rdv_init(&node->rdv, &node->node_kp, brokers, bcnt,
                      on_rdv_inbox, on_rdv_pair, on_rdv_state, node);
         node->rdv_started = true;
@@ -2805,6 +2830,7 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
     stream_step(node,now_ms);
     tcp_step(node, now_ms);
     auto_step(node,now_ms);
+    catalog_test_step(node,now_ms);
     if (node->joined && !node->mesh_paused && node->state.settings.allow_direct)
         for (size_t i=0;i<node->peer_count;i++) {
             orb_peer_conn_t *p=&node->peers[i];
@@ -3107,6 +3133,7 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
 
 void orb_node_stop(orb_node_t *node) {
     if (!node) return;
+    catalog_test_stop(node);
     auto_clear(node);
     tcp_reset(node);
     stream_reset(node->stream);

@@ -8,19 +8,18 @@ static void run(int service) {
     n->automatic=calloc(1,sizeof(*n->automatic));
     auto_peer *p=auto_slot(n,other->node_kp.pk,true);
     p->direct=p->aware=p->stun=true;
-    p->binding.attempts=service;
+    p->binding.service=service;
+    p->binding.selected=true;
     uint64_t start=p->last=orb_now_ms();
     unsigned waits=0,responses=0;
     uint64_t lease=0;
-    SOCKET original=INVALID_SOCKET;
     do {
         auto_step(n,orb_now_ms());
         if (!p->binding.active) break;
         if (p->binding.valid>lease) {
-            if (!responses) original=p->binding.fd;
-            assert(original==p->binding.fd);
+            assert(p->binding.replies==1);
             lease=p->binding.valid;
-            if (++responses==3) break;
+            if (++responses==2) break;
         }
         if (!p->binding.connected) { assert(!p->binding.sent); waits++; }
         if (waits>32 || p->binding.connected) Sleep(2);
@@ -30,18 +29,8 @@ static void run(int service) {
         service,waits,!!p->binding.valid,(unsigned long long)(orb_now_ms()-start),
         p->error?p->error:"-",code);
     fflush(stdout);
-    printf("same connection responses=%u stage=%s\n",responses,p->binding.stage?p->binding.stage:"-");
-    assert(responses);
-    if (responses<3) {
-        assert(!p->binding.valid && p->binding.stage && !p->mapped);
-        assert(p->binding.service==(unsigned)(service^1));
-        assert(p->binding.retry>orb_now_ms());
-        cJSON *o=cJSON_CreateObject();
-        binding_status(o,p,p->error);
-        assert(cJSON_GetObjectItem(o,"bindingReplies")->valueint==(int)responses);
-        assert(cJSON_GetObjectItem(o,"backoffMs")->valueint>0);
-        cJSON_Delete(o);
-    }
+    printf("independent Binding observations=%u\n",responses);
+    assert(responses==2);
     orb_node_stop(n);orb_node_stop(other);free(n);free(other);
 }
 static void failure(bool timeout) {
