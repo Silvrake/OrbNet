@@ -1079,6 +1079,11 @@ static void node_ensure_subsystems(orb_node_t *node) {
         if (!orb_tun_is_active(node->tun) && !node->no_tun && !node->loopback_test_mode) {
             orb_tun_close(node->tun);
             node->tun = NULL;
+#ifdef __APPLE__
+            if (node->tun_retry_count >= 3) {
+                node->tun_retry_at_ms = orb_now_ms() + 60000;
+            } else
+#endif
             if (node->tun_retry_count < 3) {
                 unsigned delay = 5U << node->tun_retry_count++;
                 node->tun_retry_at_ms = orb_now_ms() + delay * 1000U;

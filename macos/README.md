@@ -1,4 +1,4 @@
-﻿# OrbNet M5 内测源码
+# OrbNet M5 内测源码
 
 从仓库根目录构建。不要复制现网私钥。内测包默认没有 Developer ID 安装签名或公证。
 
@@ -28,18 +28,16 @@ OrbNet 在菜单栏显示单色图标。关闭主窗口后仍可点击图标重�
 ## 启动与验收
 
 1. 记录 route -n get default、netstat -rn -f inet、scutil --dns 和 ifconfig。先按 tools/utun-m0/README.md 在测试环境验证动态 utun 与释放。
-2. 确认安装目录和 helper 由 root 管理且普通用户不可写。普通用户在一个终端启动下列前台辅助进程，保留窗口。仅在受控的单用户 Mac 上测试。
-
-       sudo /Applications/OrbNet.app/Contents/MacOS/orbnet-helper
-
-3. 另一终端运行 open /Applications/OrbNet.app。菜单栏 OrbNet 可重新打开窗口或退出。App 窗口与浏览器 http://127.0.0.1:41642 共用同一组网会话。若默认端口已被占用，App 会报告端口冲突。粘贴 Windows 管理员签发的测试邀请。命令行替代入口为 /Applications/OrbNet.app/Contents/MacOS/orbnetd，逐行输入 join 加空格和邀请码、status、leave、quit。不要同时运行两者。命令行会回显输入。加 --no-tun 仅测试会话。关闭窗口仍在运行，Quit 才退出。
-4. 确认独立 VIP、成员模式、utun 和成功路由数。能力与路由页面的组网路由表显示组网计算结果。概览的已安装系统路由数记录本机添加成功的条目，实际可达性需要单独验证。默认仅接受 100.96.0.0/16 中的成员 /32、10.0.16.0/24 和 100.81.1.0/24 及其更具体子网，MTU 576–1500。其他网段须先评审 helper.c 的 allowed 及 tun.c 的底层地址过滤。冲突时检查 helper 终端和路由表。若 helper 启动太迟且节点重试耗尽，退出并重新启动 App。
+2. 使用 OrbNet.pkg 安装到系统盘。安装器写入 root 管理的助手、注册脚本和模板。首次打开「应用程序」中的 OrbNet，在系统管理员授权框确认注册。安装器和首次注册可能各要求一次授权。拒绝后本次禁用网卡，退出再打开可重试。仅复制 App 无法安装助手。
+3. 同一用户、相同注册模板和节点签名哈希下再次启动不请求管理员授权。未加入时不建网卡，加入后自动创建。断开组网会记住暂停状态，重开 App 仍暂停，点击连接恢复。关闭窗口保留会话，退出 App 后下次打开会自动连接此前未暂停的网络。
+4. 确认独立 VIP、成员模式、utun 和成功路由数。能力与路由页面的组网路由表显示组网计算结果。概览的已安装系统路由数记录本机添加成功的条目，实际可达性需要单独验证。默认仅接受 100.96.0.0/16 中的成员 /32、10.0.16.0/24 和 100.81.1.0/24 及其更具体子网，MTU 576–1500。其他网段须先评审 helper.c 的 allowed 及 tun.c 的底层地址过滤。冲突时核对系统路由表和菜单栏网卡状态。助手掉线后节点释放旧描述符，在 1 秒后重试，失败后按 5、10、20 秒退避，再每分钟重试。launchd 限制助手启动频率，间隔 30 秒。
 5. 在授权测试网核对 Windows 与 Mac 双向 ping 各 30 次、TCP 服务、UDP 回显及 ACL 拒绝。分别观察直连和已有授权中转。对网关后方设备验证原地址和映射地址回包。与 Wi-Fi 冲突时只装映射；映射也冲突时应拒绝。撤销共享或离网后检查路由释放。测试三次重启、睡眠与切网，确认 VIP 和身份不变。任一默认路由或 DNS 异常都应立即退出并停测。
 
 ## 停止、升级和回退
 
-先用菜单 Quit，再在 helper 终端 Ctrl-C。核对原默认路由、DNS、其他 VPN 及 utun。没有自动启动项。异常强杀可能残留 /var/run/orbnet-用户数字ID.sock，若 bind 失败先确认无旧进程，重启测试 Mac 后复查。不要批量删除路由或其他套接字。
+升级前使用菜单 Quit，旧版手动运行的助手需在原终端 Ctrl-C。保留原包和身份备份，安装新版 pkg 后打开 App。节点签名哈希或绑定用户变化时再次授权，注册脚本替换 launchd 配置。若服务被管理员禁用，须由管理员恢复。当前只支持单一控制台用户。
 
+断开或退出时两端关闭本次 utun 描述符，由内核销毁接口及绑定路由，不按网段批量删除。助手保持空闲，不能主动打开网卡。验收时在隔离测试机记录原默认路由、DNS、其他 VPN 和接口，分别测试拒绝、重开、重复连接、助手被杀后重连、手动暂停后助手重启、升级及卸载，逐项比对路由与接口。卸载脚本卸载 launchd 作业并移除专用文件。
 升级前停进程，保留上一版包，将 ~/.orbnet 同机备份到权限 0700 的私有目录，禁止上传。bash macos/uninstall.sh 检查进程和包标识，归档应用到 /Applications 下的带时间备份并注销安装收据，保留身份。回退时同样停进程并归档新版本，重装旧包，若状态格式变更先另存新状态再恢复同机备份。确认恢复后可手动移除不再需要的应用归档。彻底退役请先撤销成员并按内部策略处置身份和备份。
 
 ## 边界与结果
@@ -48,4 +46,10 @@ OrbNet 在菜单栏显示单色图标。关闭主窗口后仍可点击图标重�
 
 运行 `python3 macos/clash_smoke.py 输出目录/OrbNet.app`，用临时 HOME、随机端口和本地 HTTP 服务验证订阅、热重载、节点选择、真实 HTTP/SOCKS5 流量及退出清理。运行 `输出目录/OrbNet.app/Contents/MacOS/OrbNet --verify-console` 检查内嵌页面。两项测试都不修改系统代理。系统代理设置合并与恢复逻辑由构建脚本运行 `orbnet-proxy --selftest` 校验，实际授权和网络切换需要另行验收。
 
-控制台仅监听 IPv4 回环，使用同源请求、严格 Host 检查和控制台请求头。回环服务假定本机账户及进程可信。节点按用户运行，helper 通过独立的本地套接字核对 UID、固定地址策略和系统命令并传递 utun 描述符。现有 helper 缺少签名级调用方校验，限受控的单用户环境内测。
+控制台仅监听 IPv4 回环，使用同源请求、严格 Host 检查和控制台请求头。回环服务假定本机账户及进程可信。节点按用户运行，helper 通过独立的本地套接字核对 UID、固定地址策略和系统命令并传递 utun 描述符。助手读取内核提供的对端审计令牌，使用 Security.framework 验证打包时固定的 orbnetd CDHash。临时签名不证明安装包来源，限受控的单用户环境内测。
+
+## English installation notes
+
+Install the matching pkg on the startup disk. Open OrbNet in Applications and approve the macOS administrator prompt to register the helper. Canceling disables the adapter for this session. Quit and reopen to retry. The same registered user and build require no further prompt. Joining creates the adapter. Disconnect persists across launches until you choose Connect. Quit releases the adapter and its routes. The next launch resumes an unpaused mesh. A helper crash triggers throttled launchd recovery and client retries.
+
+Quit before upgrading and stop any legacy foreground helper. Back up ~/.orbnet privately, install the new package and approve registration if the pinned node hash changes. Run bash macos/uninstall.sh after quitting to unregister the service and archive the App while retaining identity. Use the previous package to roll back.
