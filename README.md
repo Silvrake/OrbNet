@@ -4,11 +4,11 @@
 
 OrbNet 通过加密的对等连接让不同网络中的设备互访。Windows、macOS 和 Android 共用组网核心。即使底层连接切换到 IPv6，应用仍可使用原来的虚拟 IPv4 地址。
 
-**版本选择**　已发布版本仍为桌面 2.1.0 和 Android 0.9.22 alpha。本次源码版本为桌面 **2.2.9 Test**、Android **0.9.30-alpha**（versionCode 61）。Windows 本地构建保留 Test-local 后缀。
+**Windows 2.2.9** 是面向组网成员的 x64 正式版。Android 源码版本为 **0.9.30-alpha**（versionCode 61）。
 
 [参与贡献](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [GPL-3.0-only](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码包范围](SOURCE_SNAPSHOT.md)
 
-**目录**　[从源码构建](#从源码构建) · [下载与升级](#下载与升级) · [Windows 测试版](#windows-测试版) · [直连与中转](#直连与中转) · [日志与设置](#日志与设置) · [核心特性](#核心特性) · [组网增强计划](#组网增强计划) · [验收矩阵](#组网验收矩阵) · [待做：PWA 与 WebRTC](#pwa-浏览器轻客户端与-webrtc-接入网关) · [目录结构](#目录结构)
+**目录**　[从源码构建](#从源码构建) · [下载与升级](#下载与升级) · [Windows 正式版](#windows-正式版) · [直连与中转](#直连与中转) · [日志与设置](#日志与设置) · [核心特性](#核心特性) · [组网增强计划](#组网增强计划) · [验收矩阵](#组网验收矩阵) · [待做：PWA 与 WebRTC](#pwa-浏览器轻客户端与-webrtc-接入网关) · [目录结构](#目录结构)
 
 ## 从源码构建
 
@@ -16,7 +16,7 @@ OrbNet 通过加密的对等连接让不同网络中的设备互访。Windows、
 
 | 目标 | 命令 | 源码 ZIP 解压后的输出 |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.9-Test-local-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.9-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -39,11 +39,11 @@ node android/tests/MediaLibraryTest.js
 
 ## 下载与升级
 
-**[下载已发布的桌面稳定版 v2.1.0 并核对 SHA-256](https://gitee.com/wdsawd/orbnet/releases/tag/v2.1.0)**
+组网下载站提供 Windows 2.2.9。**[历史桌面版 v2.1.0 和校验文件](https://gitee.com/wdsawd/orbnet/releases/tag/v2.1.0)**
 
 | 平台 | 版本与安装包 | 使用提示 |
 | --- | --- | --- |
-| Windows x64 | `OrbNet-Setup-2.1.0-x64.exe` | 需要管理员权限。升级时组网和 Clash 会短暂中断。 |
+| Windows x64 | `OrbNet-Setup-2.2.9-x64.exe` | 需要管理员权限。升级时组网和 Clash 会短暂中断。 |
 | macOS 13+ · Apple Silicon | `OrbNet-2.1.0-arm64.pkg` | 安装包未签名、未公证。仅提供 arm64 版本。 |
 | Android 8.0+ · ARM64 | [0.9.22 alpha APK 与 SHA-256](https://gitee.com/wdsawd/orbnet/releases/tag/android-v0.9.22-alpha) | 单 APK，默认仅在应用内组网。[构建与使用说明](android/README.md) |
 
@@ -53,9 +53,9 @@ Windows 和 macOS 共用桌面控制台和 Mihomo（Clash Meta）配置管理。
 
 Mac 从用户目录的调试版升级时，先在菜单栏退出旧实例，确认系统代理已恢复，再打开 `/Applications/OrbNet.app`。保留 `~/.orbnet` 中的成员身份和配置。启用系统代理前，请先导入可信配置并确认本地代理可用。默认构建的 Mac 安装包未签名、未公证，详见 [macOS 构建与验收](macos/README.md)。
 
-## Windows 测试版
+## Windows 正式版
 
-**2.2.9 Test** 为组网内测试版。自动 TCP 直连、使用中转和提供中转均默认关闭。可由新版授权中转观测 TCP 映射，双方必须能通过 TCP 到达同一台授权中转才能回退。未验证公网 NAT 穿透和 Android 真机 VPN。Windows 测试包 `OrbNet-Setup-2.2.9-Test-x64.exe` 未签名，安装前请核对同名 SHA-256 文件。下载站的 `OrbNet-Android-0.9.30-alpha-arm64.apk` 沿用已发布 0.9.22 alpha 的证书。签名不同的本地调试包无法直接覆盖升级，切换前请备份身份和配置。详见[回环测试与限制](tests/MULTIHOP.md)。公网、macOS 原生运行和 Android 真机升级仍待验证。
+**Windows 2.2.9** 使用内置 SNTP 校准 TCP 协商时间，不修改系统时钟。三个时间源中至少两个一致才生效。OrbNet 管理的 Meta TUN 接管路由且存在唯一物理出口时，TCP STUN 和直连拨号使用同一物理网卡。默认不启用自动 TCP 直连和中转。两台 Windows 真机已连续三轮通过双向认证回显，其他网络仍受 NAT 策略影响。安装包未签名，请先核对同名 SHA-256 文件。
 
 - **同公网 IP 的多个节点**。按认证身份管理会话，按 IP 和端口匹配对端。经认证的 IPv4 漫游只淘汰该节点旧公网端点对应的候选。中转来源必须匹配唯一且已验证的直连中转节点。
 - **公网映射变化**。即使网卡地址没变，STUN 发现公网 IP 或端口变化后也会刷新通告并重新探测。持续失败时按节点退避，恢复间隔从 5 秒逐步增加到 160 秒。多个节点共用额外的 STUN 刷新限额，单个离线节点不会触发主套接字重置。
@@ -176,7 +176,7 @@ Windows 组网页面的 **断开组网（保留 Clash）** 保留成员身份，
 
 **已发布（2.1.0）**　原生组网支持 IPv4/IPv6 UDP 直连、换网后刷新候选与重新握手，以及单节点中转。现有 `INTRO` 只协助交换候选、打洞，不沿介绍链转发业务数据。
 
-**测试中（2.2.9）**　同公网 IP 节点隔离、映射刷新和 Windows 备用端口实验已纳入源码，详见 [Windows 测试版](#windows-测试版)。
+**2.2.9 测试范围**　同公网 IP 节点隔离、映射刷新和 Windows 备用端口实验已纳入源码，详见 [Windows 正式版](#windows-正式版)。
 
 ### 实施顺序
 
@@ -276,7 +276,7 @@ HTTPS 静态站点 ── 页面、脚本和图标 ──→ 浏览器 PWA
 bash build.sh windows
 ```
 
-开发版生成 Test-local 安装包及 `release/app/`。Windows 入口调用 `bash build-release.sh`。仅在已有兼容守护进程时使用 `SKIP_DAEMON=1`。构建不会安装产品。
+构建生成 Windows x64 安装包及 `release/app/`。Windows 入口调用 `bash build-release.sh`。仅在已有兼容守护进程时使用 `SKIP_DAEMON=1`。构建不会安装产品。
 
 ### 更新应用图标
 

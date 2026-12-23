@@ -4,11 +4,11 @@
 
 OrbNet connects devices across networks over encrypted peer links. Windows, macOS and Android share a networking core. Applications can keep using the same virtual IPv4 address even when the connection switches to IPv6.
 
-**Choosing a version.** Desktop 2.1.0 and Android 0.9.22 alpha remain the published releases. This tree builds desktop **2.2.9 Test** and Android **0.9.30-alpha** (versionCode 61). Local Windows builds use the Test-local suffix.
+**Windows 2.2.9** is the x64 release for mesh members. The Android source version is **0.9.30-alpha** (versionCode 61).
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [GPL-3.0-only](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Source archive contents](SOURCE_SNAPSHOT.md)
 
-**Contents**　[Build](#build-from-source) · [Downloads](#downloads-and-upgrades) · [Windows testing](#windows-test-build) · [Connectivity](#direct-connections-and-relays) · [Logs](#logs-and-settings) · [Features](#core-features) · [Roadmap](#mesh-networking-roadmap) · [Acceptance tests](#network-acceptance-matrix) · [Planned PWA](#browser-pwa-and-webrtc-gateway) · [Layout](#repository-layout)
+**Contents**　[Build](#build-from-source) · [Downloads](#downloads-and-upgrades) · [Windows release](#windows-release) · [Connectivity](#direct-connections-and-relays) · [Logs](#logs-and-settings) · [Features](#core-features) · [Roadmap](#mesh-networking-roadmap) · [Acceptance tests](#network-acceptance-matrix) · [Planned PWA](#browser-pwa-and-webrtc-gateway) · [Layout](#repository-layout)
 
 ## Build from source
 
@@ -16,7 +16,7 @@ Install the tools below and run the command for your platform from the source ro
 
 | Target | Command | Output relative to the extracted source ZIP |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.9-Test-local-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.9-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -39,11 +39,11 @@ node android/tests/MediaLibraryTest.js
 
 ## Downloads and upgrades
 
-**[Download desktop v2.1.0 and verify its SHA-256](https://gitee.com/wdsawd/orbnet/releases/tag/v2.1.0)**
+Windows 2.2.9 is on the mesh download server. **[Archived desktop v2.1.0 and checksums](https://gitee.com/wdsawd/orbnet/releases/tag/v2.1.0)**
 
 | Platform | Release | Notes |
 | --- | --- | --- |
-| Windows x64 | `OrbNet-Setup-2.1.0-x64.exe` | Administrator privileges required. Mesh and Clash connections briefly stop during upgrades. |
+| Windows x64 | `OrbNet-Setup-2.2.9-x64.exe` | Administrator privileges required. Mesh and Clash connections briefly stop during upgrades. |
 | macOS 13+ · Apple Silicon | `OrbNet-2.1.0-arm64.pkg` | Unsigned, unnotarized installer. Arm64 only. |
 | Android 8.0+ · ARM64 | [0.9.22 alpha APK and SHA-256](https://gitee.com/wdsawd/orbnet/releases/tag/android-v0.9.22-alpha) | Single APK with in-app networking by default. [Android guide](android/README.md) |
 
@@ -53,9 +53,9 @@ Windows and macOS share the console and Mihomo (Clash Meta) profile manager. Mac
 
 When upgrading a Mac debug build in your home directory, quit it from the menu bar, check that the system proxy has been restored and open `/Applications/OrbNet.app`. Keep the identity and settings in `~/.orbnet`. Import a trusted profile and test the local proxy before enabling the system proxy. See the [macOS guide](macos/README.md).
 
-## Windows test build
+## Windows release
 
-**2.2.9 Test** is an internal mesh test build. Automatic direct TCP, relay use and relay hosting default to off. An updated authorized relay can observe TCP mappings. Fallback requires both peers to reach the same authorized TCP relay. Public NAT traversal and Android device VPN operation remain unverified. Verify the matching SHA-256 before installing the unsigned `OrbNet-Setup-2.2.9-Test-x64.exe`. The test server’s `OrbNet-Android-0.9.30-alpha-arm64.apk` uses the published 0.9.22 alpha certificate. Locally signed builds with a different certificate cannot upgrade in place. Back up your identity and settings before changing builds. See the [loopback results and limits](tests/MULTIHOP.md). WAN behavior, native macOS and Android device upgrades remain unverified.
+**Windows 2.2.9** uses an internal SNTP clock for TCP negotiation without changing system time. Two of three time sources must agree. When OrbNet manages Meta TUN and detects a single physical uplink, TCP STUN and direct dialing use that same interface. The installer is unsigned. Verify the matching SHA-256 before installing. Automatic TCP direct connections and relays remain opt-in. The two-Windows-host field test passed three times. Other networks can behave differently.
 
 - **Shared public IPs.** Sessions use authenticated identities. Endpoints match on both IP and port. Authenticated IPv4 roaming retires only that peer’s old endpoint candidates. Relayed packets must come from a uniquely identifiable, verified direct relay.
 - **Mapping changes.** A public IP or port change observed by STUN triggers fresh announcements and probes even if the interface address remains unchanged. Recovery backs off per peer from 5 to 160 seconds. Extra STUN refreshes share a budget. One offline peer cannot reset the primary socket.
@@ -164,7 +164,7 @@ Each TCP leg uses Noise IK to verify membership, network root key and the `ORB-T
 
 **Released in 2.1.0.** Native clients support IPv4 and IPv6 UDP direct links, candidate refresh and new handshakes after network changes, and single-hop relays. Existing `INTRO` messages assist candidate exchange and hole punching. They do not forward application traffic along a chain of introductions.
 
-**In testing for 2.2.9.** Isolation of peers sharing a public IP, mapping refresh and the Windows alternate port experiment are in the source. See the [Windows test build](#windows-test-build).
+**Test coverage for 2.2.9.** Isolation of peers sharing a public IP, mapping refresh and the Windows alternate port experiment are in the source. See the [Windows test build](#windows-test-build).
 
 ### Implementation order
 
@@ -264,7 +264,7 @@ Stable distributions use an NSIS installer named `release/OrbNet-Setup-<version>
 bash build.sh windows
 ```
 
-Development builds create a Test-local installer and a portable directory at `release/app/`. The Windows entry point calls `bash build-release.sh`. Use `SKIP_DAEMON=1` only with a compatible existing daemon. Building does not install the product.
+Windows builds create an x64 installer and a portable directory at `release/app/`. The Windows entry point calls `bash build-release.sh`. Use `SKIP_DAEMON=1` only with a compatible existing daemon. Building does not install the product.
 
 ### Regenerate application icons
 

@@ -3,7 +3,7 @@
 #   1. cross-compile orbnetd.exe (mingw-w64 + CMake)  -> bin/orbnetd.exe
 #   2. vite build of the React UI                      -> client/dist
 #   3. Go + WebView2 desktop shell (shell/)            -> release/app/OrbNet.exe (+ daemon, wintun, mihomo)
-#   4. makensis                                         -> release/OrbNet-Setup-<ver>-Test-local-x64.exe
+#   4. makensis                                         -> release/OrbNet-Setup-<ver>-x64.exe
 #
 # The UI runs in the system WebView2 runtime (Win11 built-in, Win10 via Edge) instead of a bundled
 # Electron/Chromium, which keeps the installer small.
@@ -83,7 +83,7 @@ cp "$ROOT/bin/DBIP-LICENSE.txt" "$APP_DIR/"
 ) > "$APP_DIR/NAT-LICENSES.txt"
 
 # ---------------------------------------------------------------- 4. installer
-OUT="$RELEASE/OrbNet-Setup-$VERSION-Test-local-x64.exe"
+OUT="$RELEASE/OrbNet-Setup-$VERSION-x64.exe"
 log "Building NSIS installer -> $OUT"
 makensis -V2 \
   -DAPP_VERSION="$VERSION" \

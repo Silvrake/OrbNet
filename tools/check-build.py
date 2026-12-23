@@ -12,7 +12,7 @@ def require(ok, message):
 root = Path("release")
 require(len(sys.argv) == 2, "pass windows or android")
 if sys.argv[1] == "windows":
-    artifact = root/"OrbNet-Setup-2.2.9-Test-local-x64.exe"
+    artifact = root/"OrbNet-Setup-2.2.9-x64.exe"
     require(artifact.read_bytes().startswith(b"MZ"), "NSIS header")
     app = root/"app"
     for name in ("OrbNet.exe", "orbnetd.exe", "orbnat.dll", "clash-core.exe", "wintun.dll"):

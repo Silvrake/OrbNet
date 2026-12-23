@@ -12,7 +12,7 @@ SetCompressor /SOLID lzma
 !define APP_ID        "com.orbnet.client"
 !define UNINST_KEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
 
-Name "${APP_NAME} ${APP_VERSION} Test"
+Name "${APP_NAME} ${APP_VERSION}"
 OutFile "${OUT_FILE}"
 InstallDir "$PROGRAMFILES64\${APP_NAME}"
 InstallDirRegKey HKLM "Software\${APP_NAME}" "InstallDir"
@@ -21,7 +21,7 @@ BrandingText "${APP_NAME} ${APP_VERSION}"
 
 VIProductVersion "${APP_VERSION}.0"
 VIAddVersionKey /LANG=2052 "ProductName" "${APP_NAME}"
-VIAddVersionKey /LANG=2052 "FileDescription" "${APP_NAME} Test Setup"
+VIAddVersionKey /LANG=2052 "FileDescription" "${APP_NAME} Setup"
 VIAddVersionKey /LANG=2052 "FileVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=2052 "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "${APP_NAME}"
