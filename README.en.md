@@ -64,7 +64,11 @@ When upgrading a Mac debug build in your home directory, quit it from the menu b
 
 In current Windows and macOS source builds, open **Experiments → Alternate port · IPv4 UDP**. The switch is off by default. Changes apply immediately and persist locally. Turning it off releases the socket and may briefly interrupt a connection. The page shows whether the daemon is waiting, probing or using the port. Older Test2 builds without this switch still use `ORBNET_EXPERIMENTAL_ALT_IPV4=1` at launch. An explicit in-app choice takes precedence.
 
-When the primary mapping is stable, a relay session works and direct attempts keep failing, each daemon can allocate one alternate port. It runs STUN separately and advertises the candidate only to the target. Only that peer switches after an encrypted round trip succeeds. The relay stays active during verification. The alternate port is released on a 12-second timeout. Attempts are at least 30 seconds apart globally and 180 seconds apart per peer. Offline peers without a working relay cannot trigger this experiment.
+After a successful UDP send, 30 seconds without authenticated traffic from that peer on the same path triggers route selection. Idle time alone does not start this timer. A silent relay is skipped for 30 seconds for that destination only.
+
+With the experiment enabled, two full members can recover without a common relay while their encrypted session is still valid. The primary mapping must be stable and repeated direct retries must have failed. The target must be the last authenticated IPv4 endpoint or a public candidate received within 60 seconds through the encrypted inbox or a verified introduction. The alternate socket runs its own STUN exchange and advertises its mapping to the target. Only an encrypted PONG matching a random challenge on that socket switches the peer. Any working relay remains available during verification. Other peers keep their original ports.
+
+Each daemon can hold one alternate socket. Verification times out after 12 seconds. Retry delays are 30–35 seconds globally and 180–195 seconds per peer. Normal reconnection takes over after 75 seconds without authenticated session traffic. Offline peers without an established session cannot allocate a port.
 
 ### Test2 verification scope
 
@@ -126,7 +130,7 @@ On Windows, **Disconnect mesh (keep Clash)** retains membership. Use **Reconnect
 
 All items below are planned, in dependency order.
 
-1. **Broaden recovery testing.** Test WAN reconnects, port reuse and alternate port switching behind real NATs. Alternate port retries now use jitter (30–35 seconds globally and 180–195 seconds per peer). The macOS switch still needs native verification. Evaluate alternate paths without a relay and Android VPN socket protection.
+1. **Broaden recovery testing.** Test WAN reconnects, port reuse and alternate port switching behind real NATs. Alternate port retries now use jitter (30–35 seconds globally and 180–195 seconds per peer). The macOS switch still needs native verification. Verify recovery without a relay on real networks and check Android VPN socket protection.
 2. **Race TCP and UDP direct connections.** Maintain separate IPv4 and IPv6 candidates for both protocols. Try conventional TCP connections and simultaneous open. Bound concurrency, timeouts and retries. Use the first authenticated path and cancel redundant attempts. Negotiate capabilities first so older clients can keep using UDP.
 3. **Correct relay selection and add TCP fallback.** Source builds require an authorized direct relay with a direct link to the destination reported within 35 seconds. A local send failure excludes the relay for 10 seconds and triggers another selection. Silent packet loss still needs testing. If UDP is blocked and direct TCP fails, both peers must reach the same authorized relay over TCP for single-hop fallback. Report an unreachable destination if none is available.
 4. **Dynamic multi-hop relays.** In this example only adjacent nodes connect. A and D share no single relay. If B and C can both forward, traffic can travel in either direction.

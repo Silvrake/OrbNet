@@ -204,7 +204,8 @@ static bool alternate_allowed(const orb_node_t *node, const orb_peer_conn_t *pc)
         orb_state_is_revoked(&node->state, pc->node_pk)) return false;
     const orb_member_info_t *me = orb_state_find_member(&node->state, node->node_kp.pk);
     const orb_member_info_t *them = orb_state_find_member(&node->state, pc->node_pk);
-    return me && them && !them->revoked && !orb_acl_peers_mutually_forbidden(&node->state, me, them);
+    return me && them && !me->revoked && !them->revoked && !me->is_provisional &&
+           !them->is_provisional && !orb_acl_peers_mutually_forbidden(&node->state, me, them);
 }
 
 static bool alternate_control(orb_node_t *node, orb_peer_conn_t *pc, uint8_t type, const uint8_t data[8]) {
@@ -262,11 +263,17 @@ static void add_peer_cand(const orb_node_t *node, orb_peer_conn_t *pc, const str
     pc->cands[pc->cand_count - 1] = candidate;
 }
 
+static bool alternate_endpoint(const orb_node_t *node, const struct sockaddr_in *addr) {
+    return addr->sin_port && can_probe_endpoint(node, addr) &&
+           (node->loopback_test_mode ? addr->sin_addr.s_addr == htonl(INADDR_LOOPBACK)
+                                     : !orb_is_private_ipv4(addr->sin_addr.s_addr));
+}
+
 /* The caller has authenticated this announcement as coming from pc.
  * Replace LAN evidence while retaining cached dial candidates. */
 static void record_peer_candidates(const orb_node_t *node, orb_peer_conn_t *pc,
                                    const cJSON *report, const char *json_payload, bool for_dial,
-                                   const char *source) {
+                                   const char *source, uint64_t authenticated_ms) {
     const cJSON *info = cJSON_GetObjectItemCaseSensitive(report, "info");
     if (cJSON_IsObject(info)) report = info;
     if (!cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(report, "cands")) &&
@@ -318,6 +325,12 @@ static void record_peer_candidates(const orb_node_t *node, orb_peer_conn_t *pc,
         }
         if (cands[i].is_lan && addr->sin_port != 0 && !is_overlay_endpoint(node, addr)) {
             pc->lan_report[pc->lan_report_count++] = *addr;
+        }
+        /* Retained status and legacy hints cannot refresh the trial target. */
+        if (authenticated_ms && authenticated_ms >= pc->candidate_received_ms &&
+            !cands[i].is_lan && alternate_endpoint(node, addr)) {
+            pc->authenticated_candidate = *addr;
+            pc->candidate_received_ms = authenticated_ms;
         }
         if (for_dial) add_peer_cand(node, pc, addr, cands[i].is_lan);
     }
@@ -601,7 +614,6 @@ static void probe_session_candidates(orb_node_t *node, orb_peer_conn_t *pc, uint
 
 static void on_rdv_inbox(void *user, const uint8_t sender_pk[32],
                          uint64_t sender_ts_ms, const char *json_payload) {
-    (void)sender_ts_ms;
     orb_node_t *node = (orb_node_t *)user;
     if (!node || !node->joined) return;
     if (orb_state_is_revoked(&node->state, sender_pk)) return;
@@ -658,7 +670,8 @@ static void on_rdv_inbox(void *user, const uint8_t sender_pk[32],
 
     orb_peer_conn_t *pc = ensure_peer_conn(node, sender_pk);
     if (pc) {
-        record_peer_candidates(node, pc, j, json_payload, true, "inbox");
+        record_peer_candidates(node, pc, j, json_payload, true, "inbox",
+                               sender_ts_ms <= orb_now_ms() ? sender_ts_ms : 0);
 
         /* Send hole-punch packets / reply inbox if they don't know our address yet */
         const cJSON *want_reply = cJSON_GetObjectItemCaseSensitive(j, "want_reply");
@@ -699,7 +712,7 @@ static void on_rdv_pair(void *user, const uint8_t peer_pk[32], const char *json_
             orb_log("INFO", "Peer %s reported offline via MQTT Will", pc->node_pk_hex);
         }
     } else if (pc && (!online || cJSON_IsTrue(online))) {
-        record_peer_candidates(node, pc, j, json_payload, true, "pair");
+        record_peer_candidates(node, pc, j, json_payload, true, "pair", 0);
         if (!pc->sess.established && !pc->sim_block_direct && node->state.settings.allow_direct) {
             node_initiate_handshake(node, pc, false);
         }
@@ -1180,6 +1193,7 @@ static bool relay_link(const orb_member_info_t *rm, const orb_peer_conn_t *rpc,
     if (!rm || !rm->relay_on || rm->revoked || !rpc || rpc == target ||
         rm->node_id4 != rpc->node_id4 || memcmp(rpc->node_pk, rm->node_pk, 32) ||
         !rpc->sess.established || !rpc->direct_verified || !rpc->has_direct_addr ||
+        (target->silent_relay == rpc->node_id4 && now < target->silent_relay_until_ms) ||
         now < rpc->relay_retry_ms || !rpc->topo.updated_ms || now < rpc->topo.updated_ms ||
         now - rpc->topo.updated_ms > 35000) return false;
     for (size_t i = 0; i < rpc->topo.link_count; ++i) {
@@ -1386,7 +1400,15 @@ static bool node_send_inner_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
     int slen = orb_pkt_seal(&pc->sess, inner_type, data, len, wire + 5, sizeof(wire) - 5);
     if (slen <= 0) return false;
 
-    return send_wire_to_peer(node, pc, wire, 5 + (size_t)slen, false);
+    bool direct = pc->direct_verified && pc->has_direct_addr && !pc->sim_block_direct &&
+                  node->state.settings.allow_direct;
+    if (!send_wire_to_peer(node, pc, wire, 5 + (size_t)slen, false)) return false;
+    uint32_t via = direct ? 0 : pc->relay_via_id4;
+    if (!pc->unanswered_since_ms || pc->unanswered_via != via) {
+        pc->unanswered_since_ms = orb_now_ms();
+        pc->unanswered_via = via;
+    }
+    return true;
 }
 
 static void send_state_digest_to_peer(orb_node_t *node, orb_peer_conn_t *pc) {
@@ -1500,28 +1522,27 @@ void orb_node_selftest_request_intro(orb_node_t *node, orb_peer_conn_t *peer) {
     if (node->loopback_test_mode) send_intro(node, peer, NULL);
 }
 
+static const struct sockaddr_in *alternate_target(const orb_node_t *node,
+                                                 const orb_peer_conn_t *pc, uint64_t now) {
+    if (pc->candidate_received_ms && now >= pc->candidate_received_ms &&
+        now - pc->candidate_received_ms <= 60000 &&
+        alternate_endpoint(node, &pc->authenticated_candidate))
+        return &pc->authenticated_candidate;
+    if (pc->has_direct_addr && !pc->direct6.sin6_port && alternate_endpoint(node, &pc->direct_addr))
+        return &pc->direct_addr;
+    return NULL;
+}
+
 /* Opt-in until field NAT and platform VPN behavior have been validated.
  * A disconnected/offline member alone cannot allocate a socket. */
 static bool start_alternate(orb_node_t *node, orb_peer_conn_t *pc, uint64_t now) {
     if (node->alternate.open || now < node->alternate.open_after_ms ||
         now < pc->alternate_after_ms || pc->recovery_round < 3 || pc->direct_verified ||
-        !pc->relay_via_id4 || !node->direct.has_public_addr ||
+        !node->alternate_enabled || !node->direct.has_public_addr ||
         !orb_sockaddr_equal(&node->observed_mapping, &node->direct.public_addr) ||
         !alternate_allowed(node, pc)) return false;
-    orb_peer_conn_t *relay = find_peer_by_id4(node, pc->relay_via_id4);
-    uint32_t rtt;
-    if (!node->alternate_enabled || !relay ||
-        !relay_link(orb_state_find_member(&node->state, relay->node_pk), relay, pc, now, &rtt))
-        return false;
-    const struct sockaddr_in *target = NULL, *server = NULL;
-    for (size_t i = pc->cand_count; i > 0; i--) {
-        const orb_cand_t *c = &pc->cands[i - 1];
-        if (!c->is_lan && can_probe_endpoint(node, &c->addr)) { target = &c->addr; break; }
-    }
-    if (!target && pc->has_direct_addr && !pc->direct6.sin6_port) target = &pc->direct_addr;
-    if (!target || !target->sin_port || !can_probe_endpoint(node, target) ||
-        (node->loopback_test_mode ? target->sin_addr.s_addr != htonl(INADDR_LOOPBACK)
-                                  : orb_is_private_ipv4(target->sin_addr.s_addr))) return false;
+    const struct sockaddr_in *target = alternate_target(node, pc, now), *server = NULL;
+    if (!target) return false;
     for (size_t i = 0; i < 2; i++) {
         const orb_stun_req_t *r = &node->direct.stun_reqs[i];
         if (node->direct.stun_got[i] && now >= r->sent_ms && now - r->sent_ms <= 30000 &&
@@ -1549,7 +1570,7 @@ static orb_peer_conn_t *alternate_owner(orb_node_t *node, uint64_t now) {
     if (!alternate_allowed(node, pc) || pc->sess.local_idx != node->alternate.local_idx ||
         !can_probe_endpoint(node, &node->alternate.target) ||
         (node->alternate.verified ? !pc->direct_verified :
-         (pc->direct_verified || !pc->relay_via_id4 || now >= node->alternate.expires_ms))) {
+         (pc->direct_verified || now >= node->alternate.expires_ms))) {
         close_alternate(node);
         return NULL;
     }
@@ -1582,6 +1603,16 @@ static void step_alternate(orb_node_t *node, uint64_t now) {
             return;
         }
         announce_alternate(node, pc);
+    }
+    /* Two peers can rotate together. Follow a fresh authenticated mapping
+     * without extending the deadline or accepting a reply to the old probe. */
+    const struct sockaddr_in *target = alternate_target(node, pc, now);
+    if (target && !orb_sockaddr_equal(target, &node->alternate.target)) {
+        if (!orb_random_bytes(node->alternate.challenge, 8)) {
+            close_alternate(node);
+            return;
+        }
+        node->alternate.target = *target;
     }
     node->alternate.probe_after_ms = now + 3000;
     if (!alternate_control(node, pc, PKT_INNER_PING, node->alternate.challenge)) close_alternate(node);
@@ -1620,7 +1651,7 @@ static void receive_intro(orb_node_t *node, orb_peer_conn_t *via, cJSON *msg, ui
     if (!json) return;
     if (cJSON_GetObjectItemCaseSensitive(msg, "proof")) {
         if (!intro_proof(node, peer, msg, json, false)) { free(json); return; }
-        record_peer_candidates(node, peer, obj, json, true, "intro");
+        record_peer_candidates(node, peer, obj, json, true, "intro", now);
 #ifdef __ANDROID__
         peer->punch_stats.intros++;
 #endif
@@ -1967,7 +1998,7 @@ static void handle_decrypted_inner(orb_node_t *node, orb_peer_conn_t *pc,
             js[plain_len] = '\0';
             cJSON *root = cJSON_Parse(js);
             if (root) {
-                record_peer_candidates(node, pc, root, js, false, "topology");
+                record_peer_candidates(node, pc, root, js, false, "topology", 0);
                 const cJSON *ap = cJSON_GetObjectItemCaseSensitive(root, "pairs");
                 const cJSON *lks = cJSON_GetObjectItemCaseSensitive(root, "links");
                 pc->topo.active_pairs = cJSON_IsNumber(ap) ? (uint32_t)ap->valuedouble : 0;
@@ -2033,6 +2064,8 @@ static void authenticated_direct_path(orb_peer_conn_t *pc, const packet_source_t
     pc->direct_addr = src->v4;
     pc->direct6 = src->v6;
     pc->has_direct_addr = pc->direct_verified = true;
+    pc->unanswered_since_ms = 0;
+    pc->candidate_received_ms = 0;
     pc->last_direct_rx_ms = now;
     pc->recovery_round = pc->direct_fail_count = 0;
     pc->next_direct_retry_ms = 0;
@@ -2190,6 +2223,7 @@ static void process_e2e_packet(orb_node_t *node,
         if (direct_from) pc->punch_stats.h1_ok++;
 #endif
         if (owns_alternate(node, pc)) close_alternate(node);
+        pc->unanswered_since_ms = 0;
         pc->sess = new_sess;
         pc->hs_in_progress = false;
         pc->missed_keepalives = 0;
@@ -2249,6 +2283,7 @@ static void process_e2e_packet(orb_node_t *node,
         if (direct_from) pc->punch_stats.h2_ok++;
 #endif
         if (owns_alternate(node, pc)) close_alternate(node);
+        pc->unanswered_since_ms = 0;
         pc->sess = new_sess;
         pc->hs_in_progress = false;
         pc->missed_keepalives = 0;
@@ -2312,6 +2347,7 @@ static void process_e2e_packet(orb_node_t *node,
         int plen = orb_pkt_open(&pc->sess, pkt + 5, len - 5, &inner_type, plain, sizeof(plain));
         if (plen < 0) return;
 
+        if (direct_from || pc->unanswered_via == relay_via_id4) pc->unanswered_since_ms = 0;
         pc->missed_keepalives = 0;
 #ifdef __ANDROID__
         pc->punch_stats.data_rx++;
@@ -2669,14 +2705,27 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
                         pc->last_keepalive_ms = now_ms;
                         node_send_inner_to_peer(node, pc, PKT_INNER_KEEPALIVE, NULL, 0);
                     }
-                    /* Direct path silent (we ping direct peers every 10s): demote to relay or reconnect */
-                    if (pc->direct_verified && pc->last_direct_rx_ms != 0 &&
-                        now_ms > pc->last_direct_rx_ms && now_ms - pc->last_direct_rx_ms >= 30000) {
+                    /* Age from the first successful unanswered send on this path. */
+                    bool silent = pc->unanswered_since_ms && now_ms > pc->unanswered_since_ms &&
+                                  now_ms - pc->unanswered_since_ms >= 30000;
+                    if (silent && pc->unanswered_via && pc->unanswered_via == pc->relay_via_id4) {
+                        pc->silent_relay = pc->unanswered_via;
+                        pc->silent_relay_until_ms = now_ms + 30000;
+                        pc->unanswered_since_ms = 0;
+                        pc->relay_via_id4 = pick_best_relay_for(node, pc);
+                        pc->next_direct_retry_ms = now_ms;
+                        if (pc->relay_via_id4) orb_node_ping_peer(node, pc->node_pk);
+                    } else if (silent && pc->direct_verified && !pc->unanswered_via) {
+                        pc->unanswered_since_ms = 0;
                         if (owns_alternate(node, pc)) close_alternate(node);
                         pc->direct_verified = false;
                         pc->relay_via_id4 = pick_best_relay_for(node, pc);
                         pc->next_direct_retry_ms = now_ms;
-                        if (pc->relay_via_id4 == 0) {
+                        if (!pc->relay_via_id4 && node->alternate_enabled && alternate_allowed(node, pc) &&
+                            alternate_target(node, pc, now_ms)) {
+                            /* Keep keys through ordinary retries, subject to the 75s session deadline. */
+                            pc->recovery_round = 0;
+                        } else if (pc->relay_via_id4 == 0) {
                             orb_log("WARN", "Direct path to %.12s... lost and no relay available; reconnecting", pc->node_pk_hex);
                             pc->sess.established = false;
                             pc->direct_fail_count = 0;
@@ -2685,9 +2734,10 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
                             if (node->rdv_started) orb_rdv_watch_peer(&node->rdv, pc->node_pk, true);
                             continue;
                         }
-                        orb_log("WARN", "Direct path to %.12s... lost; switched to relay", pc->node_pk_hex);
+                        if (pc->relay_via_id4) orb_log("WARN", "Direct path to %.12s... lost; switched to relay", pc->node_pk_hex);
                     }
                     if (now_ms > pc->sess.last_rx_ms && now_ms - pc->sess.last_rx_ms >= 75000) {
+                        if (owns_alternate(node, pc)) close_alternate(node);
                         orb_log("WARN", "Peer %.12s... timed out; starting automatic recovery", pc->node_pk_hex);
                         pc->sess.established = false;
                         pc->direct_verified = false;
@@ -2786,6 +2836,8 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
             cJSON *lks = cJSON_CreateArray();
             for (size_t i = 0; i < node->peer_count; i++) {
                 orb_peer_conn_t *pc = &node->peers[i];
+                if (pc->in_use && pc->sess.established && !pc->direct_verified && pc->relay_via_id4)
+                    orb_node_ping_peer(node, pc->node_pk);
                 if (pc->in_use && pc->sess.established && pc->direct_verified) {
                     cJSON *lk = cJSON_CreateObject();
                     cJSON_AddNumberToObject(lk, "id", pc->node_id4);

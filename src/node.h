@@ -47,6 +47,9 @@ typedef struct {
     /* Path selection: Direct vs Relayed */
     bool               direct_verified;    /* true when authenticated packets arrived directly via UDP */
     uint64_t           last_direct_rx_ms;
+    uint64_t           unanswered_since_ms; /* first successful send on this path */
+    uint32_t           unanswered_via, silent_relay;
+    uint64_t           silent_relay_until_ms;
     uint32_t           relay_via_id4;      /* 0 = none, else relay node_id4 */
     uint32_t           direct_fail_count;
     uint64_t           last_punch_ms;
@@ -58,6 +61,8 @@ typedef struct {
     bool               probe_pending;
     uint64_t           next_direct_retry_ms;
     unsigned           recovery_round;
+    struct sockaddr_in authenticated_candidate;
+    uint64_t           candidate_received_ms;
     uint64_t           alternate_after_ms;
     uint64_t           debug_path_ms[3]; /* direct, relay, wait */
     uint64_t           debug_relay_tx_ms[2];
@@ -143,7 +148,7 @@ typedef struct {
 
     /* Subsystems */
     orb_direct_t       direct;
-    /* One bounded IPv4 path, scoped to an authenticated relay session. */
+    /* One bounded IPv4 path, scoped to an authenticated peer session. */
     struct {
         orb_direct_t transport;
         bool open, verified;
