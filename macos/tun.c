@@ -26,9 +26,9 @@ orb_tun_t *orb_tun_open(const char *name,const char *vip,uint8_t prefix,uint16_t
     setsockopt(sock,SOL_SOCKET,SO_RCVTIMEO,&limit,sizeof limit);
     int fd = -1;
     orb_tun_t *t = calloc(1,sizeof *t);
-    if (!t || connect(sock,(struct sockaddr *)&sa,sizeof sa) || !peer_is(sock,0) ||
+    if (!t || fcntl(sock,F_SETFD,FD_CLOEXEC)<0 || connect(sock,(struct sockaddr *)&sa,sizeof sa) || !peer_is(sock,0) ||
         send(sock,&r,sizeof r,0)!=sizeof r || (fd=pass_fd(sock,-1))<0 ||
-        fcntl(fd,F_SETFL,O_NONBLOCK)<0) {
+        fcntl(fd,F_SETFD,FD_CLOEXEC)<0 || fcntl(fd,F_SETFL,O_NONBLOCK)<0) {
         if (fd>=0) close(fd);
         close(sock);
         free(t);
@@ -72,6 +72,8 @@ bool orb_tun_add_route(orb_tun_t *t,const orb_cidr_t *s,const char *via) {
     (void)via;
     struct request r = {.addr.s_addr=s->network_be,.prefix=s->prefix_len};
     char ok;
+    for (size_t i=0;i<count;i++)
+        if (installed[i].network_be==s->network_be && installed[i].prefix_len==s->prefix_len) return true;
     if (count >= sizeof installed/sizeof installed[0] ||
         send(t->channel,&r,sizeof r,0)!=sizeof r || recv(t->channel,&ok,1,0)!=1 || ok!=1) return false;
     installed[count++]=*s;

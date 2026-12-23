@@ -5,7 +5,10 @@ cd "$(dirname "$0")/.."
 export MACOSX_DEPLOYMENT_TARGET=13.0
 work=$(mktemp -d)
 out=$(mktemp -d "$PWD/OrbNet-output.XXXXXX")
-app="$out/OrbNet.app"
+root="$work/root"
+app="$root/Applications/OrbNet.app"
+base="$root/Library/PrivilegedHelperTools/com.orbnet.member.helper"
+mkdir -p "$(dirname "$base")"
 bin="$app/Contents/MacOS"
 res="$app/Contents/Resources"
 mkdir -p "$bin" "$res" "$work/web"
@@ -14,7 +17,7 @@ xcrun --show-sdk-version
 cmake -S . -B "$work/core" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64     -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$bin"
 cmake --build "$work/core" --parallel
 (cd "$work" && "$bin/orbnetd" --selftest)
-xcrun clang -Wall -Wextra -O2 -arch arm64 macos/helper.c -o "$bin/orbnet-helper"
+
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -O macos/main.swift -o "$bin/OrbNet"
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -O macos/proxy.swift -o "$bin/orbnet-proxy"
 "$bin/orbnet-proxy" --selftest
@@ -42,6 +45,18 @@ for exe in "$bin"/*; do
     otool -L "$exe"
     codesign --force --options runtime --sign "${APP_IDENTITY:--}" "$exe"
 done
+hash=$(codesign -dv --verbose=4 "$bin/orbnetd" 2>&1 | sed -n 's/^CDHash=//p')
+[[ "$hash" =~ ^[a-f0-9]{40}$ ]]
+sed "s/@HASH@/$hash/g" macos/helper.plist > "$base.template"
+cp "$base.template" "$res/helper.plist"
+install -m 755 macos/register.sh "$base.register"
+xcrun clang -Wall -Wextra -O2 -arch arm64 macos/helper.c -framework Security -framework CoreFoundation -o "$base"
+codesign --force --options runtime --sign "${APP_IDENTITY:--}" "$base"
+codesign --verify --strict "$base"
+"$base" --selftest
+xcrun clang -Wall -Wextra macos/helper_test.c -framework Security -framework CoreFoundation -o "$work/peer"
+codesign --force --options runtime -s - "$work/peer"
+"$work/peer" "$(codesign -dv --verbose=4 "$work/peer" 2>&1 | sed -n 's/^CDHash=//p')"
 codesign --force --options runtime --sign "${APP_IDENTITY:--}" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 sign=()
@@ -49,7 +64,10 @@ if [[ -n "${INSTALLER_IDENTITY:-}" ]]; then
     [[ -n "${APP_IDENTITY:-}" ]] || exit 2
     sign=(--sign "$INSTALLER_IDENTITY")
 fi
-pkgbuild --component "$app" --install-location /Applications --identifier com.orbnet.member --version "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" ${sign[@]+"${sign[@]}"} "$out/OrbNet.pkg"
+cp -R "$app" "$out/OrbNet.app"
+pkgbuild --analyze --root "$root" "$work/components.plist"
+plutil -replace 0.BundleIsRelocatable -bool NO "$work/components.plist"
+pkgbuild --root "$root" --ownership recommended --component-plist "$work/components.plist" --install-location / --identifier com.orbnet.member --version "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" ${sign[@]+"${sign[@]}"} "$out/OrbNet.pkg"
 (cd "$out" && pkgutil --payload-files OrbNet.pkg && shasum -a 256 OrbNet.pkg > SHA256SUMS)
 echo "Output $out"
 echo "Temporary build and self-test data $work"

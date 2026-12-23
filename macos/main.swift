@@ -30,6 +30,36 @@ final class Controller: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     var verificationHome: URL?
     let verify = CommandLine.arguments.contains("--verify-console")
 
+    private func prepareHelper() -> Bool {
+        let service = "com.orbnet.member.helper"
+        let installed = "/Library/LaunchDaemons/\(service).plist"
+        let registration = "/Library/PrivilegedHelperTools/\(service).register"
+        let uid = String(getuid())
+        let alert = NSAlert()
+        guard Bundle.main.bundlePath == "/Applications/OrbNet.app",
+              let source = Bundle.main.url(forResource:"helper", withExtension:"plist"),
+              let template = try? String(contentsOf:source, encoding:.utf8),
+              let payload = try? String(contentsOfFile:"/Library/PrivilegedHelperTools/\(service).template", encoding:.utf8),
+              payload == template else {
+            alert.messageText = label("请使用匹配的 OrbNet 安装包安装或修复网络助手。", "Install or repair the network helper using the matching OrbNet package.")
+            alert.runModal()
+            return false
+        }
+        let current = try? String(contentsOfFile:installed, encoding:.utf8)
+        if current == template.replacingOccurrences(of:"@UID@", with:uid) { return true }
+        let script = "do shell script \"\(registration) \(uid)\" with administrator privileges"
+        var error: NSDictionary?
+        guard let command = NSAppleScript(source:script) else { return false }
+        command.executeAndReturnError(&error)
+        guard let failure = error else { return true }
+        alert.messageText = (failure["NSAppleScriptErrorNumber"] as? Int) == -128
+            ? label("已取消网络助手授权", "Network helper authorization canceled")
+            : label("安装或更新网络助手失败", "Network helper installation or update failed")
+        alert.informativeText = label("本次不创建虚拟网卡。退出并重新打开 OrbNet 可重试。", "The virtual adapter is disabled for this session. Quit and reopen OrbNet to retry.")
+        alert.runModal()
+        return false
+    }
+
     func applicationDidFinishLaunching(_ note: Notification) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
@@ -75,6 +105,7 @@ final class Controller: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
             worker.environment = environment
             worker.arguments! += ["--no-tun", "--web-port", "0"]
         }
+        if !verify && !prepareHelper() { worker.arguments! += ["--no-tun"] }
         worker.standardInput = input
         worker.standardOutput = output
         worker.terminationHandler = { [weak self] process in

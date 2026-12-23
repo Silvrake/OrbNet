@@ -102,6 +102,7 @@ int main(int argc, char **argv) {
             orb_tun_close(n->tun);
             n->tun = NULL;
             n->os_route_count = 0;
+            n->tun_retry_count = 0;
             n->tun_retry_at_ms = now + 1000;
             strcpy(n->tun_status,"Helper disconnected");
         }
