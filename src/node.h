@@ -171,6 +171,8 @@ typedef struct {
     } alternate;
     struct tcp_relay *tcp;
     struct tcp_direct *stream;
+    uint8_t trial_key[32];
+    uint64_t trial_until, trial_packets, trial_probe;
     bool auto_direct, auto_relay, auto_provide;
     struct tcp_auto *automatic;
     struct tcp_relay *auto_links[4], *auto_server;

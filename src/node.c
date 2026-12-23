@@ -121,8 +121,10 @@ static orb_link_mode_t direct_link_mode(const orb_node_t *node, const orb_peer_c
     return LINK_DIRECT_UNKNOWN;
 }
 
+static bool trial_peer(const orb_node_t *,const uint8_t *);
 orb_link_mode_t orb_node_peer_link_mode(const orb_node_t *node, const orb_peer_conn_t *pc) {
     if (!pc || !pc->in_use || !pc->sess.established) return LINK_OFFLINE;
+    if (trial_peer(node,pc->node_pk)) return orb_tcp_path(node,pc) ? LINK_DIRECT_UNKNOWN : LINK_OFFLINE;
     if (pc->direct_verified && pc->has_direct_addr) {
         return direct_link_mode(node, pc);
     }
@@ -919,6 +921,9 @@ bool orb_node_save_config(const orb_node_t *node) {
 }
 
 static bool tcp_queue_relay(orb_node_t *, const uint8_t *, size_t);
+static bool trial_peer(const orb_node_t *n,const uint8_t *key) {
+    return n->trial_until>orb_now_ms() && !memcmp(n->trial_key,key,32);
+}
 static bool stream_send(orb_node_t *,orb_peer_conn_t *,const uint8_t *,size_t);
 static void tcp_start_config(orb_node_t *);
 static uint32_t tcp_route(orb_node_t *, const orb_peer_conn_t *);
@@ -1467,6 +1472,11 @@ static bool node_send_inner_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
     int slen = orb_pkt_seal(&pc->sess, inner_type, data, len, wire + 5, sizeof(wire) - 5);
     if (slen <= 0) return false;
 
+    if ((inner_type==PKT_INNER_IPV4 || inner_type==PKT_INNER_PING) && trial_peer(node,pc->node_pk)) {
+        if (!stream_send(node,pc,wire,5+(size_t)slen)) return false;
+        node->trial_packets++;
+        return true;
+    }
     bool direct = pc->direct_verified && pc->has_direct_addr && !pc->sim_block_direct &&
                   node->state.settings.allow_direct;
     if (!send_wire_to_peer(node, pc, wire, 5 + (size_t)slen, false)) return false;

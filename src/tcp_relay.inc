@@ -469,6 +469,7 @@ static bool tcp_can_listen(const orb_node_t *n) {
 /* Return a stable error code to both IPC and the Android worker. Allocate
  * before saving and leave the live connection intact on any failure. */
 const char *orb_node_set_tcp(orb_node_t *n, const cJSON *req) {
+    if (cJSON_HasObjectItem(req,"trial")) return trial_set(n,req);
     if (cJSON_HasObjectItem(req,"automatic")) return auto_set(n,req);
     if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req,"direct"))) return stream_set(n,req);
     if (n->tcp_env) return "environment";

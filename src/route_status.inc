@@ -45,7 +45,7 @@ cJSON *orb_node_route_json(orb_node_t *n, orb_peer_conn_t *p) {
         for (unsigned i=0; i<r->count; i++) ids[count++] = r->via[i];
         transport = p->sent_tcp ? "TCP" : "UDP";
     } else {
-        transport = p->direct_verified && p->has_direct_addr ? "UDP" : "TCP";
+        transport = orb_tcp_path(n,p) ? "TCP" : "UDP";
     }
     ids[count++] = p->node_id4;
     for (unsigned i=0; i<count; i++) {

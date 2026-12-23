@@ -10,13 +10,14 @@ const assert = require('node:assert/strict');
       page.setDefaultTimeout(3500);
       const key = 'ab'.repeat(32);
       const calls = [];
-      const tcpRelay = { autoDirect:false,autoRelay:false,autoProvide:false,mode:'off',state:'off',direct:{mode:'off',peers:[{key,name:'B'}]},canListen:true,relays:[{key,name:'B',vip:'10.0.0.2'}] };
+      const tcpRelay = { trial:{},autoDirect:false,autoRelay:false,autoProvide:false,mode:'off',state:'off',direct:{mode:'off',peers:[{key,name:'B'}]},canListen:true,relays:[{key,name:'B',vip:'10.0.0.2'}] };
       await page.route('http://127.0.0.1:41642/**', async route => {
         const req = route.request();
         if (req.method()==='POST') {
           const body=req.postDataJSON();
           calls.push(body);
-          if (body.automatic) tcpRelay[body.automatic==='direct'?'autoDirect':'autoRelay']=body.enabled;
+          if ('trial' in body) tcpRelay.trial=body.trial?{key,state:'ready',seconds:59,packets:1,path:'TCP IPv4'}:{};
+          else if (body.automatic) tcpRelay[body.automatic==='direct'?'autoDirect':'autoRelay']=body.enabled;
           else if (body.direct) Object.assign(tcpRelay.direct,body);
           else Object.assign(tcpRelay,body,{state:body.mode==='off'?'off':'connected'});
         }
@@ -28,6 +29,13 @@ const assert = require('node:assert/strict');
       await page.goto('http://127.0.0.1:41650/index.html?lang='+lang);
       await page.locator('.nav-item').filter({hasText:lang==='zh'?'实验功能':/Exper/i}).click();
       const card=page.locator('section').filter({hasText:'TCP'});
+      await card.locator('select[aria-label]').selectOption(key);
+      await card.getByText(lang==='zh'?'开始测试':'Start test',{exact:true}).click();
+      await card.getByText(/TCP IPv4 ·/).waitFor();
+      assert.deepEqual(calls.pop(),{trial:true,key,consent:true});
+      await card.getByText(lang==='zh'?'立即结束':'End now',{exact:true}).click();
+      await card.locator('select[aria-label]').waitFor();
+      assert.deepEqual(calls.pop(),{trial:false});
       const toggles=card.getByRole('switch');
       for (const [i,key] of ['direct','relay'].entries()) {
         await toggles.nth(i).click();
@@ -36,7 +44,7 @@ const assert = require('node:assert/strict');
       }
       const switches=card.locator('input[role=switch][data-manual]');
       await switches.first().click();
-      await card.locator('select').selectOption(key);
+      await card.locator('form select').selectOption(key);
       await card.locator('[placeholder="192.0.2.10"]').fill('224.1.2.3');
       await card.locator('[placeholder="45690"]').fill('45690');
       await card.locator('[type=submit]').click();

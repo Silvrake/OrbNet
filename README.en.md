@@ -4,7 +4,7 @@
 
 OrbNet connects devices across networks over encrypted peer links. Windows, macOS and Android share a networking core. Applications can keep using the same virtual IPv4 address even when the connection switches to IPv6.
 
-**Choosing a version.** Desktop 2.1.0 and Android 0.9.22 alpha remain the published releases. This tree builds desktop **2.2.3 Test** and Android **0.9.27-alpha** (versionCode 58). Local Windows builds use the Test-local suffix.
+**Choosing a version.** Desktop 2.1.0 and Android 0.9.22 alpha remain the published releases. This tree builds desktop **2.2.4 Test** and Android **0.9.28-alpha** (versionCode 59). Local Windows builds use the Test-local suffix.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [GPL-3.0-only](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Source archive contents](SOURCE_SNAPSHOT.md)
 
@@ -16,7 +16,7 @@ Install the tools below and run the command for your platform from the source ro
 
 | Target | Command | Output relative to the extracted source ZIP |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.3-Test-local-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.4-Test-local-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -55,7 +55,7 @@ When upgrading a Mac debug build in your home directory, quit it from the menu b
 
 ## Windows test build
 
-**2.2.3 Test** is an internal mesh test build. Automatic direct TCP, relay use and relay hosting default to off. Automatic offers contain only local interface addresses. Fallback requires both peers to reach the same authorized TCP relay. Public NAT traversal and Android device VPN operation remain unverified. Verify the matching SHA-256 before installing the unsigned `OrbNet-Setup-2.2.3-Test-x64.exe`. The test server’s `OrbNet-Android-0.9.27-alpha-arm64.apk` uses the published 0.9.22 alpha certificate. Locally signed builds with a different certificate cannot upgrade in place. Back up your identity and settings before changing builds. See the [loopback results and limits](tests/MULTIHOP.md). WAN behavior, native macOS and Android device upgrades remain unverified.
+**2.2.4 Test** is an internal mesh test build. Automatic direct TCP, relay use and relay hosting default to off. Automatic offers contain only local interface addresses. Fallback requires both peers to reach the same authorized TCP relay. Public NAT traversal and Android device VPN operation remain unverified. Verify the matching SHA-256 before installing the unsigned `OrbNet-Setup-2.2.4-Test-x64.exe`. The test server’s `OrbNet-Android-0.9.28-alpha-arm64.apk` uses the published 0.9.22 alpha certificate. Locally signed builds with a different certificate cannot upgrade in place. Back up your identity and settings before changing builds. See the [loopback results and limits](tests/MULTIHOP.md). WAN behavior, native macOS and Android device upgrades remain unverified.
 
 - **Shared public IPs.** Sessions use authenticated identities. Endpoints match on both IP and port. Authenticated IPv4 roaming retires only that peer’s old endpoint candidates. Relayed packets must come from a uniquely identifiable, verified direct relay.
 - **Mapping changes.** A public IP or port change observed by STUN triggers fresh announcements and probes even if the interface address remains unchanged. Recovery backs off per peer from 5 to 160 seconds. Extra STUN refreshes share a budget. One offline peer cannot reset the primary socket.
@@ -126,6 +126,12 @@ On Windows, **Disconnect mesh (keep Clash)** retains membership. Use **Reconnect
 4. **Presigned invitations and encrypted relays.** An `orbnet2-` invitation lets a member join through any online contact while the administrator is offline. Admission finalizes when the administrator returns. Conflicting uses of a single-use invitation suspend both sides. Relays forward Type 5 ciphertext without reading it. Background probes switch back to direct links when possible.
 5. **Windows adapter and access control.** OrbNet dynamically loads `wintun.dll`, creates an OrbNet adapter and sets firewall rules. If a shared subnet overlaps a local network, only the mapped subnet is installed and NETMAP translates it. The receiver enforces protocol and port ACLs.
 
+## Force TCP direct test
+
+Under Experiments select one peer and press Start test. Outgoing application traffic and active probes to that peer require an authenticated direct TCP link even when UDP is healthy. Failure interrupts that traffic without fallback. Return traffic and other peers keep independent routing. Enable automatic direct TCP on the other device first. Testing grants no new listener permission. The queue count includes probes and does not confirm delivery.
+
+End now restores automatic routing immediately. The test expires after 60 seconds and clears on network mapping reset, pause, exit or restart. Normal experiment preferences persist in local node.json. The test is never saved.
+
 ## Automatic TCP in source builds
 
 In Experiments on desktop and Android, enable **Automatic TCP direct** and **Automatically use TCP relay** independently. Both default to off. Enable the corresponding feature on both peers. No member selection, address entry, port entry or synchronized interaction is required. Advanced manual settings retain old values and pinned peers take priority. When disabling TCP, check manual settings and environment overrides too.
@@ -152,7 +158,7 @@ Each TCP leg uses Noise IK to verify membership, network root key and the `ORB-T
 
 **Released in 2.1.0.** Native clients support IPv4 and IPv6 UDP direct links, candidate refresh and new handshakes after network changes, and single-hop relays. Existing `INTRO` messages assist candidate exchange and hole punching. They do not forward application traffic along a chain of introductions.
 
-**In testing for 2.2.3.** Isolation of peers sharing a public IP, mapping refresh and the Windows alternate port experiment are in the source. See the [Windows test build](#windows-test-build).
+**In testing for 2.2.4.** Isolation of peers sharing a public IP, mapping refresh and the Windows alternate port experiment are in the source. See the [Windows test build](#windows-test-build).
 
 ### Implementation order
 

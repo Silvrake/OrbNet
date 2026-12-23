@@ -3,6 +3,7 @@ import { uiText as t } from './language.jsx';
 import { api } from './api.js';
 
 const labels = {
+  "capacity":"设备数量已达上限", "remote":"等待对端开启直连", "ready":"已认证直连",
   "manual": "请先关闭另一种中转监听模式",
   "signal": "等待加密信令",
   "off": "已关闭",
@@ -34,16 +35,20 @@ export default function TcpRelay({ config, online, refresh }) {
   const c = config || { mode: 'off', relays: [] };
   const locked = !online || !config || c.environment || busy;
   const options = c.relays;
+  const [target,setTarget] = useState('');
+  const test=c.trial;
+  const peers=c.direct?.peers || [];
+  const trialReason=test?.state==='connecting'?'正在连接直连端口':labels[test?.state];
   const edit = (mode, enabled) => {
     setError('');
     if (!enabled && c.mode === mode) return apply({ mode: 'off' });
     setDraft(enabled ? { mode, ip: c.ip || '', port: c.port || '', key: c.key || '' } : null);
   };
   const apply = async request => {
-    if (!request.automatic && request.mode !== 'off' && !tcpValid(request.ip, request.port)) return setError('invalid');
+    if (request.trial===undefined && !request.automatic && request.mode !== 'off' && !tcpValid(request.ip, request.port)) return setError('invalid');
     setBusy(true);
     try {
-      const res = await api.setTcpRelay(request.automatic ? request : { ...request, port: Number(request.port || 0) });
+      const res = await api.setTcpRelay(request.automatic || request.trial!==undefined ? request : { ...request, port: Number(request.port || 0) });
       if (!res.ok) return setError(res.error || 'save');
       setDraft(null);
       setError('');
@@ -54,6 +59,22 @@ export default function TcpRelay({ config, online, refresh }) {
   const field = name => ({ value: draft[name], disabled: locked,
     onChange: e => setDraft({ ...draft, [name]: e.target.value }) });
   return <section className="card" style={{ padding: 22, marginTop: 16, display: 'grid', gap: 14 }}>
+    {test && <div style={{display:'grid',gap:10,padding:16,border:'1px solid var(--border)',borderRadius:12}}>
+      <strong>{t('强制 TCP 直连测试')}</strong>
+      {test.key ? <>
+        <b role="status">{peers.find(p=>p.key===test.key)?.name || test.key.slice(0,8)} · {test.seconds} {t('秒后恢复自动选路')}</b>
+        <span>{test.path || t('未建立直连')} · {t(trialReason || '等待加密信令')} · {t('已排队')} {test.packets}</span>
+        <button className="btn" disabled={busy} onClick={()=>apply({trial:false})}>{t('立即结束')}</button>
+      </> : <>
+        <small>{t('仅限本机发往所选设备的流量。直连失败将中断目标业务，失败时不会回退。测试不会开启监听。请在对端启用自动 TCP 直连。')} 60 {t('秒后恢复自动选路')}</small>
+        <select aria-label={t('选择目标设备')} value={target} onChange={e=>setTarget(e.target.value)}>
+          <option value="">{t(peers.length?'选择目标设备':'当前无可用设备')}</option>
+          {peers.map(p=><option key={p.key} value={p.key}>{p.name} · {p.key.slice(0,8)}</option>)}
+        </select>
+        <button className="btn" disabled={!online || busy || !peers.some(p=>p.key===target)}
+          onClick={()=>apply({trial:true,key:target,consent:true})}>{t('开始测试')}</button>
+      </>}
+    </div>}
     {typeof c.autoDirect === 'boolean' && <>
       <strong>{t('自动连接')}</strong>
       {['direct','relay','provide'].map((key,i) => {

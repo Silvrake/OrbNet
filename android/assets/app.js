@@ -397,7 +397,7 @@ document.addEventListener('keydown',e=>{
 function ftp(){if(inLibrary&&library)return collection();return appTop('FTP 文件','ftp','Plus')+(!files?(library?(card(row('collection',ico('Film'),'本机媒体库',mediaRows.length+' 项 · 打开文件需要联网'))):'')+bookmarks()+'<div style="margin-top:14px" class="hero pad">'+I('Server',32)+'<h2>连接你的存储</h2><small>通过 FTP 或显式 FTPS 访问远程文件。</small><br>'+btn('ftp','添加连接','btn')+'</div><p class="muted">连接成功后加密保存站点和目录。手动断开可暂停自动重连。</p>':
 card(row('exit',ico('Server'),'已连接 · 断开',esc(files.path||'/')))+ftpTools()+(head('远程目录','refresh','刷新')+card(row('up',ico('ArrowUp'),'上级目录','返回')+files.items.map(f=>row((f.dir?'folder':'file')+f.id,thumbIcon(f,ico(f.dir?'Folder':'Download')),esc(f.name),f.dir?'文件夹':(f.size/1048576).toFixed(2)+' MB')).join(''))+'<small>最多显示 1000 项</small>'+bookmarks()))}
 function vpn(){return row('vpn',ico('Smartphone','#537392','#edf3fa'),'整机 VPN',s.vpn?'虚拟网段对所有应用生效':'关闭 · 仅 OrbNet 内部使用',toggle(s.vpn))}
-const tcpLabels={"signal":"等待加密信令","off":"已关闭","starting":"正在启动监听","listening":"正在监听","connected":"已连接中转","connecting":"正在连接中转","invalid":"请检查地址和端口","permission":"请检查成员与中转权限","address":"请使用组网以外的地址","save":"实验设置保存失败","bind":"监听失败，请检查本机地址与端口占用","connect":"无法连接，正在重试","handshake":"认证或版本协商失败，正在重试","lost":"连接中断，正在重试","offline":"等待组网连接","environment":"环境变量优先，移除后重启生效"};
+const tcpLabels={"capacity":"设备数量已达上限","remote":"等待对端开启直连","ready":"已认证直连","signal":"等待加密信令","off":"已关闭","starting":"正在启动监听","listening":"正在监听","connected":"已连接中转","connecting":"正在连接中转","invalid":"请检查地址和端口","permission":"请检查成员与中转权限","address":"请使用组网以外的地址","save":"实验设置保存失败","bind":"监听失败，请检查本机地址与端口占用","connect":"无法连接，正在重试","handshake":"认证或版本协商失败，正在重试","lost":"连接中断，正在重试","offline":"等待组网连接","environment":"环境变量优先，移除后重启生效"};
 function tcpValid(ip, port) {
   const parts = ip.split('.');
   return parts.length === 4 && parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && +p <= 255)
@@ -423,12 +423,22 @@ function directSettings(){
    btn('directSim','同时打开','btn'):'')+
   (c.mode!=='off'?btn('directOff','关闭直连','item'):''));
 }
+function tcpTrialCard(c){
+ const t=c.trial;
+ if(!t)return '';
+ const title='强制 TCP 直连测试';
+ if(!t.key)return card(row('testTcp',ico('Zap'),title,'60 s · '+(tcpLabels[c.error]||'选择目标设备'),'›'));
+ const name=c.direct?.peers.find(p=>p.key===t.key)?.name||t.key.slice(0,8);
+ const why=t.state==='connecting'?'正在连接直连端口':tcpLabels[t.state]||'等待加密信令';
+ return card('<div class="pad"><b>'+title+' · '+esc(name)+'</b><p>'+Number(t.seconds)+' 秒后恢复自动选路</p>'+
+ esc(t.path||'未建立直连')+' · '+why+' · 已排队 '+Number(t.packets)+btn('stopTcpTest','立即结束','btn')+'</div>');
+}
 function autoTcpCard(){
  const c=s.tcpRelay;
  if(typeof c?.autoDirect!=='boolean')return '';
  const err=tcpLabels[c.autoError||c.error];
  const issues=(c.autoIssues||[]).map(x=>esc(x.name)+' · '+esc(tcpLabels[x.reason]||x.reason)).join('<br>');
- return card(row('autoDirect',ico('Zap'),'自动 TCP 直连',err||issues||'已认证直连 · '+Number(c.autoConnections||0),toggle(c.autoDirect))+
+ return tcpTrialCard(c)+card(row('autoDirect',ico('Zap'),'自动 TCP 直连',err||issues||'已认证直连 · '+Number(c.autoConnections||0),toggle(c.autoDirect))+
  row('autoRelay',ico('Zap'),'自动使用 TCP 中转',err||tcpLabels[c.autoRelayError]||'已连接中转 · '+Number(c.autoRelays||0),toggle(c.autoRelay)))+
  '<p class="muted">自动候选仅含本机接口地址。双方须能连接同一台授权中转。无法保证跨地址转换直连。</p>'+head('高级手动配置');
 }
@@ -613,7 +623,7 @@ if(a==='settings'){
  const picker='<label class="spread">切换语言<select onchange="Orb.action(&quot;language&quot;,this.value)">'+
   [['auto','跟随系统'],['zh','&#31616;&#20307;&#20013;&#25991;'],['en','English']].map(([v,label])=>
   '<option value="'+v+'"'+(v===choice?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
- return sheet('设置',picker+vpn()+row('tab3',ico('Orbit'),'OrbNet 组网','设备与连接')+row('tab4',ico('Zap'),'Clash','浏览器代理')+row('cacheInfo',ico('FolderOpen'),'缓存管理','缩略图、网页资源与播放预读')+'<small>OrbNet Android 0.9.27 α</small>');
+ return sheet('设置',picker+vpn()+row('tab3',ico('Orbit'),'OrbNet 组网','设备与连接')+row('tab4',ico('Zap'),'Clash','浏览器代理')+row('cacheInfo',ico('FolderOpen'),'缓存管理','缩略图、网页资源与播放预读')+'<small>OrbNet Android 0.9.28 α</small>');
 }
 if(a==='vpn'){
 if(s.running)return note('请先断开组网再修改范围');
@@ -660,6 +670,16 @@ if(['directDial','directSim','directOff'].includes(a)){
   if(!req.ip||!valid(req.port)||(req.mode==='sim'&&!valid(req.local)))return note(tcpLabels.invalid);
  }
  closeSheet();return act('tcpRelay',JSON.stringify(req));
+}
+if(a==='testTcp'){
+ const peers=s.tcpRelay.direct.peers.map(p=>'<option value="'+esc(p.key)+'">'+esc(p.name)+' · '+esc(p.key.slice(0,8))+'</option>').join('');
+ return sheet('强制 TCP 直连测试','<p>仅限本机发往所选设备的流量。直连失败将中断目标业务，失败时不会回退。测试不会开启监听。请在对端启用自动 TCP 直连。60 秒后恢复自动选路。</p>'+
+ (peers?'<select id="testTcpKey"><option value="">选择目标设备</option>'+peers+'</select>'+btn('startTcpTest','开始测试','btn'):'当前无可用设备'));
+}
+if(a==='startTcpTest'||a==='stopTcpTest'){
+ const key=document.getElementById('testTcpKey')?.value;
+ if(a==='startTcpTest'&&!key)return note('选择目标设备');
+ closeSheet();return act('tcpRelay',JSON.stringify(a==='startTcpTest'?{trial:true,key,consent:true}:{trial:false}));
 }
 if(a==='autoDirect'||a==='autoRelay'){
  if(!s.running||!s.tcpRelay)return;

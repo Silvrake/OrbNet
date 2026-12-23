@@ -59,6 +59,7 @@ static void auto_free_relay(struct tcp_relay **slot) {
 }
 
 static void auto_clear(orb_node_t *n) {
+    n->trial_until=0;
     if (n->automatic) {
         for (int i=0;i<AUTO_PEERS;i++) auto_close_stream(&n->automatic->peers[i]);
         free(n->automatic);
@@ -97,14 +98,14 @@ static unsigned auto_port(const cJSON *j,const char *field) {
         v->valueint==v->valuedouble ? (unsigned)v->valueint : 0;
 }
 
-static bool auto_accept(void);
+static bool auto_accept(const orb_node_t *n);
 static bool auto_leader(const orb_node_t *n,const auto_peer *p) {
-    return auto_accept()!=p->accept ? auto_accept() : memcmp(n->node_kp.pk,p->key,32)<0;
+    return auto_accept(n)!=p->accept ? auto_accept(n) : memcmp(n->node_kp.pk,p->key,32)<0;
 }
 
 static void auto_receive(orb_node_t *n,const uint8_t *key,uint64_t ts,const cJSON *j) {
     uint64_t now=orb_now_ms();
-    if ((!n->auto_direct && !n->auto_relay && !n->auto_provide) ||
+    if ((!trial_peer(n,key) && !n->auto_direct && !n->auto_relay && !n->auto_provide) ||
         ts>now+3000 || ts+AUTO_LEASE<now || !tcp_permitted(n,key)) return;
     char root[65];
     orb_hex_encode(n->state.net_root_pk,32,root);
@@ -214,7 +215,8 @@ static unsigned auto_bound(orb_sock_t fd) {
 #ifdef ORB_TCP_AUTO_FIXTURE
 static bool fixture_active_only;
 #endif
-static bool auto_accept(void) {
+static bool auto_accept(const orb_node_t *n) {
+    if (!n->auto_direct) return false;
 #ifdef ORB_TCP_AUTO_FIXTURE
     return !fixture_active_only;
 #elif defined(__ANDROID__)
@@ -231,16 +233,16 @@ static void auto_publish(orb_node_t *n,auto_peer *p,uint64_t now) {
     auto_local(n,AF_INET6,v6);
     cJSON *j=cJSON_CreateObject();
     cJSON_AddStringToObject(j,"tcp2",root);
-    cJSON_AddBoolToObject(j,"direct",n->auto_direct && n->state.settings.allow_direct);
-    cJSON_AddBoolToObject(j,"accept",auto_accept());
+    cJSON_AddBoolToObject(j,"direct",(n->auto_direct || trial_peer(n,p->key)) && n->state.settings.allow_direct);
+    cJSON_AddBoolToObject(j,"accept",auto_accept(n));
     if (n->auto_server && n->auto_server->listener!=ORB_INVALID_SOCK) {
         struct tcp_relay *t=n->auto_server;
         cJSON_AddNumberToObject(j,t->addr.sin_family?"relay":"relay6",auto_bound(t->listener));
         if (t->extra_listener!=ORB_INVALID_SOCK)
             cJSON_AddNumberToObject(j,"relay6",auto_bound(t->extra_listener));
     }
-    if ((n->auto_direct && n->state.settings.allow_direct) || n->auto_server) cJSON_AddStringToObject(j,"v4",v4);
-    if ((n->auto_direct && n->state.settings.allow_direct) || n->auto_server) cJSON_AddStringToObject(j,"v6",v6);
+    if (((n->auto_direct || trial_peer(n,p->key)) && n->state.settings.allow_direct) || n->auto_server) cJSON_AddStringToObject(j,"v4",v4);
+    if (((n->auto_direct || trial_peer(n,p->key)) && n->state.settings.allow_direct) || n->auto_server) cJSON_AddStringToObject(j,"v6",v6);
     if (p->s && p->s->listener!=ORB_INVALID_SOCK) {
         auto_local(n,p->s->address.ss_family,ip);
         cJSON_AddStringToObject(j,"ip",ip);
@@ -261,7 +263,7 @@ static void auto_publish(orb_node_t *n,auto_peer *p,uint64_t now) {
 }
 
 static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t now) {
-    if (!n->auto_direct || !p->direct || !alternate_allowed(n,pc) ||
+    if ((!n->auto_direct && !trial_peer(n,p->key)) || !p->direct || !alternate_allowed(n,pc) ||
         (n->stream && !memcmp(p->key,n->stream->key,32)) ||
         (now>p->last+AUTO_LEASE && !(p->s && p->s->link.confirmed))) {
         if (p->s) auto_close_stream(p);
@@ -271,8 +273,8 @@ static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t n
     if (p->start && !p->s && now>p->start+1000) p->start=0;
     if (now<p->retry) return;
     bool leader=auto_leader(n,p);
-    bool sim=(!auto_accept() && !p->accept) || p->start || (leader && p->round%3==2);
-    bool listen=auto_accept() && (!p->accept || leader);
+    bool sim=(!auto_accept(n) && !p->accept) || p->start || (leader && p->round%3==2);
+    bool listen=auto_accept(n) && (!p->accept || leader);
     char local[46],spec[180],hex[65];
     if (!p->s) {
         int af=p->v6 && (!(p->round%2) || !p->v4) && auto_local(n,AF_INET6,local) ? AF_INET6 : AF_INET;
@@ -352,10 +354,40 @@ static void auto_relay_step(orb_node_t *n,struct tcp_relay *t,uint64_t now) {
     n->tcp_error=error;
 }
 
+static void trial_stop(orb_node_t *n) {
+    auto_peer *p=auto_slot(n,n->trial_key,false);
+    n->trial_until=0;
+    if (p && !n->auto_direct) {
+        auto_close_stream(p);
+        memset(p,0,sizeof(*p));
+    }
+}
+
+static const char *trial_set(orb_node_t *n,const cJSON *req) {
+    const cJSON *v=cJSON_GetObjectItemCaseSensitive(req,"trial");
+    if (cJSON_IsFalse(v)) { trial_stop(n); return NULL; }
+    const char *key=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req,"key"));
+    uint8_t pk[32];
+    if (!cJSON_IsTrue(v) || !key || strlen(key)!=64 || !orb_hex_decode(key,pk,32) ||
+        !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req,"consent")) || n->trial_until ||
+        !tcp_permitted(n,pk) || !n->state.settings.allow_direct || !orb_node_find_peer_conn(n,pk))
+        return "permission";
+    if (!n->automatic) n->automatic=calloc(1,sizeof(*n->automatic));
+    auto_peer *p=auto_slot(n,pk,true);
+    if (!p) return "capacity";
+    p->publish=p->retry=0;
+    memcpy(n->trial_key,pk,32);
+    n->trial_until=orb_now_ms()+60000;
+    n->trial_packets=n->trial_probe=0;
+    return NULL;
+}
+
 static void auto_step(orb_node_t *n,uint64_t now) {
+    if (n->trial_until && (now>=n->trial_until || now+60000<n->trial_until || !tcp_permitted(n,n->trial_key) ||
+        !n->state.settings.allow_direct || !orb_node_find_peer_conn(n,n->trial_key))) trial_stop(n);
     if (!n->joined || n->mesh_paused || n->joining_in_progress ||
-        (!n->auto_direct && !n->auto_relay && !n->auto_provide) || !tcp_valid(n,n->node_kp.pk,false)) {
-        if (n->automatic) auto_clear(n);
+        (!n->trial_until && !n->auto_direct && !n->auto_relay && !n->auto_provide) || !tcp_valid(n,n->node_kp.pk,false)) {
+        if (n->automatic || n->trial_until) auto_clear(n);
         return;
     }
     if (!n->automatic) n->automatic=calloc(1,sizeof(*n->automatic));
@@ -388,7 +420,7 @@ static void auto_step(orb_node_t *n,uint64_t now) {
             (!t->links->ready && now>n->auto_expiry[i])) auto_free_relay(&n->auto_links[i]);
         else auto_relay_step(n,t,now);
     }
-    if (now>=a->scan) {
+    if (now>=a->scan && (n->auto_direct || n->auto_relay || n->auto_provide)) {
         a->scan=now+1000;
         for (size_t i=0;i<n->peer_count;i++) {
             orb_peer_conn_t *pc=&n->peers[i];
@@ -406,6 +438,10 @@ static void auto_step(orb_node_t *n,uint64_t now) {
             continue;
         }
         auto_drive(n,p,pc,now);
+        if (trial_peer(n,p->key) && now>=n->trial_probe && orb_tcp_path(n,pc)) {
+            n->trial_probe=now+3000;
+            orb_node_ping_peer(n,p->key);
+        }
         if (now>=a->next && now>=p->publish) {
             a->next=now+100;
             a->cursor=(first+i+1)%AUTO_PEERS;
@@ -443,6 +479,22 @@ static const char *auto_set(orb_node_t *n,const cJSON *req) {
 }
 
 static void auto_status(const orb_node_t *n,cJSON *o) {
+    uint64_t now=orb_now_ms();
+    cJSON *test=cJSON_AddObjectToObject(o,"trial");
+    if (n->trial_until>now) {
+        auto_peer *p=auto_slot(n,n->trial_key,false);
+        const orb_peer_conn_t *pc=find_peer_by_id4((orb_node_t *)n,orb_node_id4(n->trial_key));
+        const char *path=orb_tcp_path(n,pc);
+        const struct tcp_direct *s=auto_stream(n,pc);
+        const char *state=path ? "ready" : s && s->error ? s->error : p && p->error ? p->error :
+            !p || !p->last || now>p->last+AUTO_LEASE ? "signal" : !p->direct ? "remote" : "connecting";
+        char hex[65]; orb_hex_encode(n->trial_key,32,hex);
+        cJSON_AddStringToObject(test,"key",hex);
+        cJSON_AddStringToObject(test,"state",state);
+        if (path) cJSON_AddStringToObject(test,"path",path);
+        cJSON_AddNumberToObject(test,"seconds",(n->trial_until-now+999)/1000);
+        cJSON_AddNumberToObject(test,"packets",n->trial_packets);
+    }
     cJSON_AddBoolToObject(o,"autoDirect",n->auto_direct);
     cJSON_AddBoolToObject(o,"autoRelay",n->auto_relay);
     cJSON_AddBoolToObject(o,"autoProvide",n->auto_provide);

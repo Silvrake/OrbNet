@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const assert = require("node:assert/strict");
 // Pass the output of tools/android-assets.py for the packaged English UI.
 const asset = name => fs.readFileSync(process.argv[2]
-  ? process.argv[2]+"/en-"+name : __dirname+"/assets/"+name,"utf8");
+  ? process.argv[2]+"/"+(process.argv[3]==="zh"?"":"en-")+name : __dirname+"/assets/"+name,"utf8");
 (async()=>{
  const browser=await chromium.launch({channel:"msedge",headless:true});
  try {
@@ -32,7 +32,15 @@ const asset = name => fs.readFileSync(process.argv[2]
    }
   }
   const key='ab'.repeat(32);
-  const tcpRelay={autoDirect:false,autoRelay:false,mode:'off',state:'off',direct:{mode:'off',peers:[{key,name:'B'}]},relays:[{key,name:'B',vip:'10.0.0.2'}]};
+  const tcpRelay={trial:{},autoDirect:false,autoRelay:false,mode:'off',state:'off',direct:{mode:'off',peers:[{key,name:'B'}]},relays:[{key,name:'B',vip:'10.0.0.2'}]};
+  await page.evaluate(tcpRelay=>receive('sync',{...s,tcpRelay}),tcpRelay);
+  await click('testTcp');
+  await page.selectOption('#testTcpKey',key);
+  await click('startTcpTest');
+  assert.deepEqual(JSON.parse((await page.evaluate(()=>calls.pop()))[1]),{trial:true,key,consent:true});
+  await page.evaluate(tcpRelay=>receive('sync',{...s,tcpRelay}),{...tcpRelay,trial:{key,state:'ready',path:'TCP IPv4',seconds:59,packets:1}});
+  await click('stopTcpTest');
+  assert.deepEqual(JSON.parse((await page.evaluate(()=>calls.pop()))[1]),{trial:false});
   await page.evaluate(tcpRelay=>receive('sync',{...s,tcpRelay}),tcpRelay);
   for(const [name,key] of [['autoDirect','direct'],['autoRelay','relay']]){
     await click(name);
