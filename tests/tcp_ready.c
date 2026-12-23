@@ -10,19 +10,38 @@ static void run(int service) {
     p->direct=p->aware=p->stun=true;
     p->binding.attempts=service;
     uint64_t start=p->last=orb_now_ms();
-    unsigned waits=0;
+    unsigned waits=0,responses=0;
+    uint64_t lease=0;
+    SOCKET original=INVALID_SOCKET;
     do {
         auto_step(n,orb_now_ms());
-        if (p->binding.valid || !p->binding.active) break;
+        if (!p->binding.active) break;
+        if (p->binding.valid>lease) {
+            if (!responses) original=p->binding.fd;
+            assert(original==p->binding.fd);
+            lease=p->binding.valid;
+            if (++responses==3) break;
+        }
         if (!p->binding.connected) { assert(!p->binding.sent); waits++; }
         if (waits>32 || p->binding.connected) Sleep(2);
-    } while (orb_now_ms()-start<8500);
+    } while (orb_now_ms()-start<17500);
     int code=p->binding.valid ? 0 : WSAGetLastError();
     printf("service=%d waits=%u valid=%d elapsed=%llu ms state=%s wsa=%d\n",
         service,waits,!!p->binding.valid,(unsigned long long)(orb_now_ms()-start),
         p->error?p->error:"-",code);
     fflush(stdout);
-    assert(p->binding.valid && !p->binding.stage);
+    printf("same connection responses=%u stage=%s\n",responses,p->binding.stage?p->binding.stage:"-");
+    assert(responses);
+    if (responses<3) {
+        assert(!p->binding.valid && p->binding.stage && !p->mapped);
+        assert(p->binding.service==(unsigned)(service^1));
+        assert(p->binding.retry>orb_now_ms());
+        cJSON *o=cJSON_CreateObject();
+        binding_status(o,p,p->error);
+        assert(cJSON_GetObjectItem(o,"bindingReplies")->valueint==(int)responses);
+        assert(cJSON_GetObjectItem(o,"backoffMs")->valueint>0);
+        cJSON_Delete(o);
+    }
     orb_node_stop(n);orb_node_stop(other);free(n);free(other);
 }
 static void failure(bool timeout) {
@@ -47,7 +66,7 @@ static void failure(bool timeout) {
     assert(p.binding.code==(timeout?WSAETIMEDOUT:WSAECONNREFUSED));
     cJSON *item=cJSON_CreateObject();
     binding_status(item,&p,p.error);
-    assert(cJSON_GetArraySize(item)==5);
+    assert(cJSON_GetArraySize(item)==8);
     printf("PASS %s code=%d elapsed=%llu ms\n",p.binding.stage,p.binding.code,
            (unsigned long long)p.binding.elapsed);
     cJSON_Delete(item);
@@ -61,7 +80,7 @@ int main(void) {
     WSADATA w; assert(!WSAStartup(MAKEWORD(2,2),&w));
     if (getenv("ORB_TEST_PUBLIC_BINDING")) {
         assert(!getenv("ORBNET_TCP_STUN"));
-        for(int i=0;i<4;i++) run(i%2);
+        for(int i=0;i<2;i++) run(i);
     }
     failure(false);
     failure(true);

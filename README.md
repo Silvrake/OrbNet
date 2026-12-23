@@ -4,7 +4,7 @@
 
 OrbNet 通过加密的对等连接让不同网络中的设备互访。Windows、macOS 和 Android 共用组网核心。即使底层连接切换到 IPv6，应用仍可使用原来的虚拟 IPv4 地址。
 
-**版本选择**　已发布版本仍为桌面 2.1.0 和 Android 0.9.22 alpha。本次源码版本为桌面 **2.2.8 Test**、Android **0.9.30-alpha**（versionCode 61）。Windows 本地构建保留 Test-local 后缀。
+**版本选择**　已发布版本仍为桌面 2.1.0 和 Android 0.9.22 alpha。本次源码版本为桌面 **2.2.9 Test**、Android **0.9.30-alpha**（versionCode 61）。Windows 本地构建保留 Test-local 后缀。
 
 [参与贡献](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [GPL-3.0-only](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码包范围](SOURCE_SNAPSHOT.md)
 
@@ -16,7 +16,7 @@ OrbNet 通过加密的对等连接让不同网络中的设备互访。Windows、
 
 | 目标 | 命令 | 源码 ZIP 解压后的输出 |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.8-Test-local-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.9-Test-local-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -55,7 +55,7 @@ Mac 从用户目录的调试版升级时，先在菜单栏退出旧实例，确�
 
 ## Windows 测试版
 
-**2.2.8 Test** 为组网内测试版。自动 TCP 直连、使用中转和提供中转均默认关闭。可由新版授权中转观测 TCP 映射，双方必须能通过 TCP 到达同一台授权中转才能回退。未验证公网 NAT 穿透和 Android 真机 VPN。Windows 测试包 `OrbNet-Setup-2.2.8-Test-x64.exe` 未签名，安装前请核对同名 SHA-256 文件。下载站的 `OrbNet-Android-0.9.30-alpha-arm64.apk` 沿用已发布 0.9.22 alpha 的证书。签名不同的本地调试包无法直接覆盖升级，切换前请备份身份和配置。详见[回环测试与限制](tests/MULTIHOP.md)。公网、macOS 原生运行和 Android 真机升级仍待验证。
+**2.2.9 Test** 为组网内测试版。自动 TCP 直连、使用中转和提供中转均默认关闭。可由新版授权中转观测 TCP 映射，双方必须能通过 TCP 到达同一台授权中转才能回退。未验证公网 NAT 穿透和 Android 真机 VPN。Windows 测试包 `OrbNet-Setup-2.2.9-Test-x64.exe` 未签名，安装前请核对同名 SHA-256 文件。下载站的 `OrbNet-Android-0.9.30-alpha-arm64.apk` 沿用已发布 0.9.22 alpha 的证书。签名不同的本地调试包无法直接覆盖升级，切换前请备份身份和配置。详见[回环测试与限制](tests/MULTIHOP.md)。公网、macOS 原生运行和 Android 真机升级仍待验证。
 
 - **同公网 IP 的多个节点**。按认证身份管理会话，按 IP 和端口匹配对端。经认证的 IPv4 漫游只淘汰该节点旧公网端点对应的候选。中转来源必须匹配唯一且已验证的直连中转节点。
 - **公网映射变化**。即使网卡地址没变，STUN 发现公网 IP 或端口变化后也会刷新通告并重新探测。持续失败时按节点退避，恢复间隔从 5 秒逐步增加到 160 秒。多个节点共用额外的 STUN 刷新限额，单个离线节点不会触发主套接字重置。
@@ -153,7 +153,8 @@ Windows 组网页面的 **断开组网（保留 Clash）** 保留成员身份，
 - **判断结果**。实验页的认证数量包含备用连接，实际路径看设备列表与拓扑。SIM 表示同时打开。无信令、无可用候选、认证失败和连接中断会影响建立路径。每台设备的自动协商限 32 名成员。SIM/NAT 表示经映射协商并通过认证的同时打开。观测到映射本身不表示能直连。
 - **跨私网实验**。双方升级并开启实验功能中的自动 TCP 直连，保留加密 MQTT。本机也可选择目标开始 60 秒强制测试，无需开启中转。若接口无法直达且没有共同的新版授权中转，两端将通过 TCP 3478 向外部 STUN 服务查询自己的 IPv4 映射。仅在信任组网成员且同意向服务披露公网地址及端口时使用。服务不承载业务。已有共同中转仍可观测映射，中转使用和提供仍需分别授权。
 - 可见性只说明地址通过候选过滤，重叠私网可能误判。两端支持 TCP STUN 时，若本机地址尝试约 10 秒仍未建立连接，或已收到有效对端映射，将转入限时映射协商。已认证连接与正在认证的连接保留。信令过期后停止未完成尝试。trial 和 autoIssues 中的 phase、visibility、lastHostFailure 分别表示当前阶段、对端可见性回报和上次接口尝试失败原因。监听超时不代表发出了拨号请求。
-- Windows 2.2.8 在连接可写且 SO_ERROR 为零后才发送 TCP Binding 请求。出现 stunDown 时，status.tcpRelay 的 trial 或 autoIssues 提供 stage、systemCode 和 elapsedMs（毫秒），不包含端点。系统码为零表示没有可用的系统错误。重试时清除上次诊断。公开服务映射成功不保证现场穿透。
+- Windows 2.2.9 在连接可写且 SO_ERROR 为零后才发送 TCP Binding 请求。出现 stunDown 时，status.tcpRelay 的 trial 或 autoIssues 提供 stage、systemCode 和 elapsedMs（毫秒），不包含端点。系统码为零表示没有可用的系统错误。重试时清除上次诊断。公开服务映射成功不保证现场穿透。
+- 短连接服务可能在第一次响应后关闭。Windows 2.2.9 检测到 EOF 会撤销本地候选、轮换默认服务并退避。对端换端口只取消待发起的连接，本地有效映射可以继续使用。两端均支持租期协商时交换有效截止时间，约定提前 650 毫秒同步打开，错峰失败后协调重试。stage 为 eof 表示服务主动结束字节流，bindingReplies、serviceClosed、backoffMs 分别提供响应数、关闭标志和剩余退避毫秒数。两项默认服务在本次 Windows 测试中均于首个响应后关闭，未能在同连接连续刷新。建议两端同步升级。
 - **TCP STUN**。默认使用本次验证的 stun.nextcloud.com 和 stun.freeswitch.org 的 IPv4 快照（46.225.95.169、147.182.188.245），地址可能变化。可在启动守护进程前设置环境变量 `ORBNET_TCP_STUN=IPv4:端口`（数字地址，1024–65535），`off` 禁用外部查询。Android 使用内置地址，未提供界面覆盖。每 6 秒刷新，同一连接本地观测有效 11 秒，对端候选最多 10 秒。Binding 响应不提供身份背书，信令认证发送者，业务需独立认证。公开服务仅验证了映射查询。
 - **映射与隐私**。中转仅在双方经过认证且互相请求后通过加密通道报告各自 TCP 连接的来源地址及端口。信任该中转是前提。映射有效期 8 秒，双方通过 MQTT 约定同时打开时间，复用中转连接的本机源地址及端口。端口随目标改变、运营商过滤、时钟偏差或系统不支持端口复用都可能导致失败。普通模式保留 UDP 优先与中转，强制测试不会回退。仅在隔离双 NAT 模型和 Windows 回环测试，公网与真机未验证。
 - **独立 MQTT 验证**。Windows 在隔离回环 broker 上使用六个临时客户端，经过真实加密收件箱验证零手填监听直连、TCP 握手超时、排除仅一端连接的中转、共同中转双向转发、撤权切换和恢复 UDP。测试不修改网络或防火墙，不使用现网身份。复现见 [测试步骤](tests/MULTIHOP.md)。
@@ -175,7 +176,7 @@ Windows 组网页面的 **断开组网（保留 Clash）** 保留成员身份，
 
 **已发布（2.1.0）**　原生组网支持 IPv4/IPv6 UDP 直连、换网后刷新候选与重新握手，以及单节点中转。现有 `INTRO` 只协助交换候选、打洞，不沿介绍链转发业务数据。
 
-**测试中（2.2.8）**　同公网 IP 节点隔离、映射刷新和 Windows 备用端口实验已纳入源码，详见 [Windows 测试版](#windows-测试版)。
+**测试中（2.2.9）**　同公网 IP 节点隔离、映射刷新和 Windows 备用端口实验已纳入源码，详见 [Windows 测试版](#windows-测试版)。
 
 ### 实施顺序
 

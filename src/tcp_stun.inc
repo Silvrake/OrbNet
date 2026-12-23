@@ -6,7 +6,9 @@ typedef struct {
     const char *stage;
     uint64_t started,elapsed;
     int code;
-    unsigned attempts, sent, got;
+    unsigned attempts, sent, got, replies;
+    unsigned service;
+    bool selected;
     uint64_t deadline, refresh, valid, retry;
     struct sockaddr_in local, external, server;
     uint8_t request[20], response[1024];
@@ -51,7 +53,12 @@ static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *chan
         b->sent=b->got=0;
         /* Numeric snapshots avoid blocking the node loop on DNS. */
         const char *cfg=getenv("ORBNET_TCP_STUN");
-        const char *ip=b->attempts%2?"147.182.188.245":"46.225.95.169";
+        if (!b->selected) {
+            b->service=b->attempts%2;
+            b->selected=true;
+        }
+        b->replies=0;
+        const char *ip=b->service?"147.182.188.245":"46.225.95.169";
         char host[16],tail;
         unsigned port=3478;
         if (cfg && *cfg) {
@@ -89,6 +96,18 @@ static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *chan
         if (!observed_endpoint(b->fd,&b->local,true)) goto fail;
         b->connected=true;
     }
+    /* Poll FIN between responses, including the final tick before dialing.
+     * No unsolicited data is valid on this dedicated Binding connection. */
+    if (!b->deadline && b->valid) {
+        char byte;
+        int n=recv(b->fd,&byte,1,MSG_PEEK);
+        stage="idle";
+        if (n<0 && !tcp_pending()) goto os_fail;
+        if (n>=0) {
+            stage=n?"unexpected":"eof";
+            goto fail;
+        }
+    }
     if (now>=b->refresh) {
         if (b->refresh) b->started=now;
         stage="transaction";
@@ -119,7 +138,7 @@ static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *chan
     int k=recv(b->fd,(char *)b->response+b->got,size-b->got,0);
     if (k<0 && tcp_pending()) return b->valid>now;
     if (k<0) goto os_fail;
-    if (!k) goto fail;
+    if (!k) { stage="eof"; goto fail; }
     b->got+=k;
     if (b->got<20 || b->got<20+binding_word(b->response+2)) return b->valid>now;
     stage="decode";
@@ -128,7 +147,8 @@ static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *chan
     *changed=!b->valid || !orb_sockaddr_equal(&b->external,&out);
     b->external=out;
     b->valid=now+11000;
-    b->deadline=b->attempts=0;
+    b->deadline=0;
+    if (++b->replies>=2) b->attempts=0;
     return true;
 os_fail:
     code=tcp_os_error();
@@ -138,7 +158,9 @@ fail:
     b->elapsed=now>=b->started?now-b->started:0;
     binding_close(b);
     b->retry=now+(1000u<<(b->attempts<4?b->attempts:4));
-    b->attempts++;
+    if (b->replies && b->retry<now+4000) b->retry=now+4000;
+    b->service^=1;
+    if (b->attempts<16) b->attempts++;
     *why="stunDown";
     return false;
 }

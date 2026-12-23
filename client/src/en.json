@@ -1,4 +1,5 @@
 {
+  "映射服务已关闭连接，正在退避": "Mapping service closed the connection, backing off",
   "监听等待超时": "Listener timed out",
   "候选可见性未确认": "Candidate visibility unconfirmed",
   "正在拨号": "Dialing",

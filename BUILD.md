@@ -13,7 +13,7 @@ bash build.sh windows
 python3 tools/check-build.py windows
 ```
 
-产物为 release/OrbNet-Setup-2.2.8-Test-local-x64.exe 和 release/app。脚本重建本地输出，使用 npm ci 和 go.sum，校验下载的 Wintun 0.14.1 amd64、Mihomo v1.19.35 amd64-compatible 和 DB-IP 数据。运行时需要 Windows x64、管理员权限和 Edge WebView2，打包不需要证书。此命令不安装产品，也不运行网络测试。需验证 NSIS 内部文件时用 7z l 查看安装包。Windows 回环测试另见 tests/overlay_candidates.c、tests/alternate_ipv4.c 的编译说明。
+产物为 release/OrbNet-Setup-2.2.9-Test-local-x64.exe 和 release/app。脚本重建本地输出，使用 npm ci 和 go.sum，校验下载的 Wintun 0.14.1 amd64、Mihomo v1.19.35 amd64-compatible 和 DB-IP 数据。运行时需要 Windows x64、管理员权限和 Edge WebView2，打包不需要证书。此命令不安装产品，也不运行网络测试。需验证 NSIS 内部文件时用 7z l 查看安装包。Windows 回环测试另见 tests/overlay_candidates.c、tests/alternate_ipv4.c 的编译说明。
 
 ## Android ARM64
 

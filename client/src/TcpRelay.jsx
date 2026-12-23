@@ -16,6 +16,7 @@ const labels = {
   ipv4: "对端可见 IPv4",
   ipv6: "对端可见 IPv6",
   stunWait: "正在查询 TCP STUN 服务",
+  eof: "映射服务已关闭连接，正在退避",
   stunDown: "TCP STUN 服务不可用或响应无效",
   stunPeer: "等待对方的 TCP 映射",
   mapAuth: "打洞已连接但身份认证失败",
@@ -60,7 +61,7 @@ export default function TcpRelay({ config, online, refresh }) {
   const locked = !online || !config || c.environment || busy;
   const options = c.relays;
   const [target,setTarget] = useState('');
-  const details=x=>[x.visibility,x.lastHostFailure].filter(k=>k && k!==x.reason && k!==x.state && labels[k]).map(k=>' · '+t(labels[k])).join('');
+  const details=x=>[x.serviceClosed?'eof':null,x.visibility,x.lastHostFailure].filter(k=>k && k!==x.reason && k!==x.state && labels[k]).map(k=>' · '+t(labels[k])).join('');
   const test=c.trial;
   const peers=c.direct?.peers || [];
   const trialReason=test?.state==='connecting'?(labels[test.phase] || '正在连接直连端口'):labels[test?.state];

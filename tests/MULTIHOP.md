@@ -57,10 +57,12 @@ The test uses local interface addresses. Shared loopback with separate ports exe
 Build the tcp_nat_test CMake target on Linux with TUN and unprivileged network namespaces. Set NODE_PATH to the directory containing aedes and NODE to an absolute Linux node executable. From the repository root run the following in Bash.
 
 ```sh
-for mode in missing partial stale overlap expiry stun forced invalid stable oneway dependent changed offline legacy; do
+for mode in expiredmap refresh replace oldmap missing partial stale overlap expiry stun forced invalid stable oneway dependent changed offline legacy; do
   unshare -Urn python3 tests/tcp_nat.py "$HOME/nud-auto/tcp_nat_test" "$NODE" "$mode" || exit 1
 done
 ```
+
+Set LEGACY_PEER to the path of the 64033c4 tcp_nat_test executable for a mixed-version stun run. The expiredmap case advertises an expired deadline and requires zero peer SYNs. In stun mode repeat with HOLD=-1, 0, 1, 3 and LAG=0, 1.6, 3 in seconds. HOLD=-1 keeps the service connected. HOLD=0 requires withdrawal and no peer SYNs. The other cases require two authenticated echoes. LAG delays the first response on peer 1. The refresh case requires three responses on one local port, replace forces one observation socket to close and checks the other retains its source port, and oldmap removes the new lease capability from one side.
 
 Only peer 1 advertises a documentation IPv6 candidate. The harness transports IPv4 only. The missing case suppresses both visibility flags, partial suppresses the initiating trial peer’s report, stale sends a false positive, overlap uses distinct private addresses in the same /24 on isolated links, and expiry suppresses offers past their lease before restoring them. The latter checks that unfinished sockets close before recovery. These cases use encrypted MQTT between independent clients and require both SYN sources plus authenticated echo.
 

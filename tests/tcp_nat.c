@@ -1,9 +1,15 @@
 /* Run only through tcp_nat.py in disposable network namespaces. */
 #include "cJSON.h"
 #include <string.h>
-static int omit_seen,stale_seen,drop_offer;
+static int omit_seen,stale_seen,drop_offer,hide_map,old_offer,expired_map;
 static char *fixture_json(const cJSON *source) {
     cJSON *j=(cJSON *)source;
+    if (expired_map && cJSON_GetObjectItemCaseSensitive(j,"mapUntil"))
+        cJSON_ReplaceItemInObject(j,"mapUntil",cJSON_CreateNumber(1));
+    if (hide_map || old_offer) {
+        if (hide_map) cJSON_DeleteItemFromObject(j,"mapped4");
+        if (old_offer) cJSON_DeleteItemFromObject(j,"mapLease");
+    }
     if (drop_offer && cJSON_GetObjectItemCaseSensitive(j,"tcp2")) return NULL;
     if (cJSON_GetObjectItemCaseSensitive(j,"tcp2") && (omit_seen || stale_seen)) {
         cJSON_DeleteItemFromObject(j,"seen4");
@@ -65,8 +71,13 @@ int main(int argc,char **argv) {
     bool seen=false,failed=false,changed=false;
     unsigned old_port=0;
     bool expiry=!strcmp(argv[3],"expiry"),expired=false;
+    bool refresh=!strcmp(argv[3],"refresh"),replaced=!strcmp(argv[3],"replace");
+    expired_map=!strcmp(argv[3],"expiredmap");
+    old_offer=!strcmp(argv[3],"oldmap") && me;
+    unsigned local_port=0,remote_port=0,replies=0;
     while(orb_now_ms()<start+(expiry?55000:38000)) {
         uint64_t now=orb_now_ms();
+        hide_map=refresh && now<start+20000;
         drop_offer=expiry && now>start+9000 && now<start+32000;
         stale_seen=expiry?now<start+9000:stale_seen;
         orb_rdv_step(&n->rdv,now);
@@ -77,12 +88,31 @@ int main(int argc,char **argv) {
                 return 0;
             }
             auto_peer *p=auto_slot(n,n->peers->node_pk,false);
+            if (p && p->binding.valid && (refresh || (replaced && !me))) {
+                if (!local_port) local_port=p->binding.local.sin_port;
+                assert(local_port==p->binding.local.sin_port);
+                replies=p->binding.replies;
+                if (p->remote_valid>now) {
+                    if (!remote_port) remote_port=p->remote_map.sin_port;
+                    if (remote_port!=p->remote_map.sin_port) changed=true;
+                }
+            }
             if (expiry && p && p->last && p->last+AUTO_LEASE<now && drop_offer) {
                 assert(!p->s && !p->binding.active);
                 expired=true;
             }
             if (p && now>=next) fprintf(stderr,"%d aware=%d v4=%d v6=%d listener=%d round=%u binding=%d\n",
                 me,p->aware,p->v4,p->v6,p->s && p->s->listen,p->round,p->binding.active);
+            if (expired_map && p && p->binding.valid && now>start+14000) {
+                assert(!p->remote_valid && !p->mapped && !seen);
+                return 0;
+            }
+            if (getenv("HOLD") && !strcmp(getenv("HOLD"),"0") && now>start+15000 &&
+                p && !p->binding.active && !p->binding.valid && !p->mapped && p->binding.stage &&
+                !strcmp(p->binding.stage,"eof") && p->binding.attempts>=2) {
+                fprintf(stderr,"PASS closed service withdrawn and backed off\n");
+                return 0;
+            }
             if (p && p->mapped) {
                 seen=true;
                 if (!strcmp(argv[3],"changed") && !changed) {
@@ -106,6 +136,8 @@ int main(int argc,char **argv) {
                 if (!strcmp(argv[3],"dependent") || !strcmp(argv[3],"legacy") || !strcmp(argv[3],"offline")) return 4;
                 assert(p && p->s && p->s->link.confirmed);
                 if (expiry) assert(expired);
+                if (refresh) assert(replies>=3);
+                if (replaced && !me) assert(changed);
                 if (omit_seen || stale_seen || expiry || !strcmp(argv[3],"overlap"))
                     assert(p->mapped && p->s->simultaneous && !tcp_route(n,n->peers));
                 if (!strcmp(argv[3],"changed")) assert(changed && p->mapped);

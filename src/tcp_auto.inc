@@ -11,7 +11,7 @@ typedef struct {
     uint32_t via, offered_via;
     struct sockaddr_in source, target, remote_map;
     tcp_binding binding;
-    bool stun;
+    bool stun, lease_aware;
     uint64_t remote_valid, host_since, map_until;
     const char *last_failure;
     const char *error;
@@ -49,13 +49,17 @@ static struct tcp_direct *auto_stream(const orb_node_t *n,const orb_peer_conn_t 
     return p && p->s && orb_now_ms()>=p->s->stable_after ? p->s : NULL;
 }
 
-static void auto_close_stream(auto_peer *p) {
-    binding_close(&p->binding);
+static void auto_cancel_attempt(auto_peer *p) {
     stream_reset(p->s);
     free(p->s);
     p->s=NULL;
     p->start=p->rotate=0;
     p->mapped=false;
+}
+
+static void auto_close_stream(auto_peer *p) {
+    binding_close(&p->binding);
+    auto_cancel_attempt(p);
 }
 
 static void auto_free_relay(struct tcp_relay **slot) {
@@ -194,12 +198,23 @@ static void auto_receive(orb_node_t *n,const uint8_t *key,uint64_t ts,const cJSO
     p->stun=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"stun"));
     const char *map=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j,"mapped4"));
     unsigned mp=auto_port(j,"mappedPort");
+    const cJSON *until=cJSON_GetObjectItemCaseSensitive(j,"mapUntil");
+    p->lease_aware=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"mapLease"));
+    /* Only defer an existing local backoff, never let a peer initiate or
+     * accelerate a service query. The later retry aligns short leases. */
+    const cJSON *retry=cJSON_GetObjectItemCaseSensitive(j,"mapRetry");
+    if (p->lease_aware && p->stun && !p->binding.active && p->binding.retry>now &&
+        cJSON_IsNumber(retry) && retry->valuedouble>p->binding.retry &&
+        retry->valuedouble<=now+16000 && retry->valuedouble<=p->binding.started+24000)
+        p->binding.retry=(uint64_t)retry->valuedouble;
     p->remote_valid=0;
     if (p->stun && map && mp && ts+10000>now && auto_address(n,map,AF_INET) &&
         inet_pton(AF_INET,map,&p->remote_map.sin_addr)==1) {
         p->remote_map.sin_family=AF_INET;
         p->remote_map.sin_port=htons(mp);
-        p->remote_valid=ts+10000;
+        if (!p->lease_aware) p->remote_valid=ts+10000;
+        else if (cJSON_IsNumber(until) && until->valuedouble>now && until->valuedouble<=ts+11000)
+            p->remote_valid=(uint64_t)until->valuedouble;
     }
     p->witness=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"observe"));
     p->direct=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"direct"));
@@ -281,8 +296,12 @@ static void auto_publish(orb_node_t *n,auto_peer *p,uint64_t now) {
     if (((n->auto_direct || trial_peer(n,p->key)) && n->state.settings.allow_direct) || n->auto_server) cJSON_AddStringToObject(j,"v6",v6);
     if ((n->auto_direct || trial_peer(n,p->key)) && n->state.settings.allow_direct) {
         cJSON_AddBoolToObject(j,"stun",true);
+        cJSON_AddBoolToObject(j,"mapLease",true);
+        if (!p->binding.active && p->binding.retry>now)
+            cJSON_AddNumberToObject(j,"mapRetry",(double)p->binding.retry);
         char addr[16];
         if (p->binding.valid>now && inet_ntop(AF_INET,&p->binding.external.sin_addr,addr,sizeof(addr))) {
+            cJSON_AddNumberToObject(j,"mapUntil",(double)(p->binding.valid<now+10000?p->binding.valid:now+10000));
             cJSON_AddStringToObject(j,"mapped4",addr);
             cJSON_AddNumberToObject(j,"mappedPort",ntohs(p->binding.external.sin_port));
         }
@@ -312,7 +331,9 @@ static void auto_publish(orb_node_t *n,auto_peer *p,uint64_t now) {
 /* Use observations from the shared relay or short-lived STUN offers from
  * the authenticated peer. Both paths share endpoint and timing checks. */
 static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t now) {
-    if (p->s && p->s->link.confirmed) return true;
+    /* After connect has consumed the candidate, let TCP and the identity
+     * handshake finish independently of the observation socket. */
+    if (p->s && p->s->link.fd!=ORB_INVALID_SOCK) return true;
     struct tcp_relay *t=tcp_choice(n,pc);
     auto_peer *provider=t?auto_slot(n,t->key,false):NULL;
     tcp_link *l=t?t->links:NULL;
@@ -327,22 +348,27 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
             return false;
         }
         bool changed=false;
-        if (now<p->retry) return false;
+        if (!p->binding.active && now<p->retry) return false;
+        bool advertised=p->binding.valid!=0;
         if (!binding_step(&p->binding,now,&p->error,&changed)) {
-            if (p->mapped) auto_close_stream(p);
+            if (advertised) p->publish=0;
+            if (p->mapped) auto_cancel_attempt(p);
             return false;
         }
         if (changed) {
             p->publish=0;
             if (p->mapped) {
-                auto_close_stream(p);
+                auto_cancel_attempt(p);
                 p->error="mapChanged";
-                p->retry=now+1500;
+                p->retry=now+250;
                 return false;
             }
         }
         if (p->remote_valid<=now) {
-            if (p->mapped) auto_close_stream(p);
+            if (p->mapped) {
+                auto_cancel_attempt(p);
+                p->publish=0;
+            }
             p->error="stunPeer";
             return false;
         }
@@ -362,7 +388,7 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
         }
     }
     if (i<0 || !l->observations[i].sin_port) {
-        if (p->mapped) auto_close_stream(p);
+        if (p->mapped) auto_cancel_attempt(p);
         p->error="observing";
         return false;
     }
@@ -376,7 +402,7 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
     if (!inet_ntop(AF_INET,&target.sin_addr,ip,sizeof(ip)) || !auto_address(n,ip,AF_INET) ||
         ntohs(target.sin_port)<1024 || h>>24==10 || h>>20==0xac1 || h>>16==0xc0a8 ||
         h>>22==0x191 || target.sin_addr.s_addr==server) {
-        if (p->mapped) auto_close_stream(p);
+        if (p->mapped) auto_cancel_attempt(p);
         p->error="mapInvalid";
         return false;
     }
@@ -385,15 +411,16 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
      * from that independent check. */
     if (pc->direct_verified && pc->has_direct_addr && pc->direct_addr.sin_family==AF_INET &&
         pc->direct_addr.sin_addr.s_addr!=target.sin_addr.s_addr) {
-        if (p->mapped) auto_close_stream(p);
+        if (p->mapped) auto_cancel_attempt(p);
         p->error="mapInvalid";
         return false;
     }
     if (p->mapped && (p->via!=via || !orb_sockaddr_equal(&p->source,&local) ||
          !orb_sockaddr_equal(&p->target,&target))) {
-        auto_close_stream(p);
+        auto_cancel_attempt(p);
         p->error="mapChanged";
-        p->retry=now+1500;
+        p->publish=0;
+        p->retry=now+250;
     }
     p->map_valid=expires;
     if (p->mapped) return true;
@@ -421,7 +448,7 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
     p->source=local;
     p->target=target;
     p->via=via;
-    p->start=leader?now+5000:p->remote_start;
+    p->start=leader?now+((via==UINT32_MAX && p->lease_aware)?650:5000):p->remote_start;
     p->rotate=p->start+7000;
     p->publish=0;
     p->error="observed";
@@ -531,6 +558,7 @@ static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t n
             if (af==AF_INET) a->sin_port=htons(p->port); else b->sin6_port=htons(p->port);
         }
         if (connect(s->listener,(void *)&s->address,s->length) && !tcp_pending()) goto retry;
+        if (p->mapped && p->binding.active) binding_close(&p->binding);
         s->link.fd=s->listener;
         s->listener=ORB_INVALID_SOCK;
         s->link.direct=s->link.connecting=s->link.simultaneous=true;
@@ -561,7 +589,10 @@ retry:
         else p->last_failure=p->s->simultaneous?"sync":"connect";
     }
     p->error=p->mapped?(p->s->error && !strcmp(p->s->error,"handshake")?"mapAuth":"mapFailed"):p->last_failure;
-    auto_close_stream(p);
+    if (p->mapped && p->binding.valid>now) {
+        auto_cancel_attempt(p);
+        p->publish=0;
+    } else auto_close_stream(p);
     p->round++;
     p->retry=now+(1000u<<p->failures);
     if (p->failures<4) p->failures++;
@@ -715,6 +746,10 @@ static void binding_status(cJSON *o,const auto_peer *p,const char *reason) {
         !p->aware?"unknown":p->sees4?(p->sees6?"both":"ipv4"):p->sees6?"ipv6":"none");
     if (p->last_failure) cJSON_AddStringToObject(o,"lastHostFailure",p->last_failure);
     if (!p->binding.stage || strcmp(reason,"stunDown")) return;
+    cJSON_AddNumberToObject(o,"bindingReplies",p->binding.replies);
+    cJSON_AddBoolToObject(o,"serviceClosed",!strcmp(p->binding.stage,"eof"));
+    uint64_t now=orb_now_ms();
+    cJSON_AddNumberToObject(o,"backoffMs",p->binding.retry>now?(double)(p->binding.retry-now):0);
     cJSON_AddStringToObject(o,"stage",p->binding.stage);
     cJSON_AddNumberToObject(o,"systemCode",p->binding.code);
     cJSON_AddNumberToObject(o,"elapsedMs",(double)p->binding.elapsed);

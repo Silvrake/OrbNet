@@ -4,7 +4,7 @@
 
 OrbNet connects devices across networks over encrypted peer links. Windows, macOS and Android share a networking core. Applications can keep using the same virtual IPv4 address even when the connection switches to IPv6.
 
-**Choosing a version.** Desktop 2.1.0 and Android 0.9.22 alpha remain the published releases. This tree builds desktop **2.2.8 Test** and Android **0.9.30-alpha** (versionCode 61). Local Windows builds use the Test-local suffix.
+**Choosing a version.** Desktop 2.1.0 and Android 0.9.22 alpha remain the published releases. This tree builds desktop **2.2.9 Test** and Android **0.9.30-alpha** (versionCode 61). Local Windows builds use the Test-local suffix.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [GPL-3.0-only](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Source archive contents](SOURCE_SNAPSHOT.md)
 
@@ -16,7 +16,7 @@ Install the tools below and run the command for your platform from the source ro
 
 | Target | Command | Output relative to the extracted source ZIP |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.8-Test-local-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.9-Test-local-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -55,7 +55,7 @@ When upgrading a Mac debug build in your home directory, quit it from the menu b
 
 ## Windows test build
 
-**2.2.8 Test** is an internal mesh test build. Automatic direct TCP, relay use and relay hosting default to off. An updated authorized relay can observe TCP mappings. Fallback requires both peers to reach the same authorized TCP relay. Public NAT traversal and Android device VPN operation remain unverified. Verify the matching SHA-256 before installing the unsigned `OrbNet-Setup-2.2.8-Test-x64.exe`. The test server’s `OrbNet-Android-0.9.30-alpha-arm64.apk` uses the published 0.9.22 alpha certificate. Locally signed builds with a different certificate cannot upgrade in place. Back up your identity and settings before changing builds. See the [loopback results and limits](tests/MULTIHOP.md). WAN behavior, native macOS and Android device upgrades remain unverified.
+**2.2.9 Test** is an internal mesh test build. Automatic direct TCP, relay use and relay hosting default to off. An updated authorized relay can observe TCP mappings. Fallback requires both peers to reach the same authorized TCP relay. Public NAT traversal and Android device VPN operation remain unverified. Verify the matching SHA-256 before installing the unsigned `OrbNet-Setup-2.2.9-Test-x64.exe`. The test server’s `OrbNet-Android-0.9.30-alpha-arm64.apk` uses the published 0.9.22 alpha certificate. Locally signed builds with a different certificate cannot upgrade in place. Back up your identity and settings before changing builds. See the [loopback results and limits](tests/MULTIHOP.md). WAN behavior, native macOS and Android device upgrades remain unverified.
 
 - **Shared public IPs.** Sessions use authenticated identities. Endpoints match on both IP and port. Authenticated IPv4 roaming retires only that peer’s old endpoint candidates. Relayed packets must come from a uniquely identifiable, verified direct relay.
 - **Mapping changes.** A public IP or port change observed by STUN triggers fresh announcements and probes even if the interface address remains unchanged. Recovery backs off per peer from 5 to 160 seconds. Extra STUN refreshes share a budget. One offline peer cannot reset the primary socket.
@@ -141,7 +141,8 @@ In Experiments on desktop and Android, enable **Automatic TCP direct** and **Aut
 - **Reading status.** Authenticated counts include standby connections. Check the device list and topology for the selected path. SIM indicates simultaneous open. Signaling, candidate, authentication and connection errors affect path availability. Negotiation is limited to 32 peers. SIM/NAT indicates an authenticated simultaneous open using observed TCP mappings.
 - **Across private networks.** Upgrade both peers and enable automatic direct TCP under Experiments. Keep encrypted MQTT available. The local 60-second forced test can replace the local switch. If neither interface is reachable and no updated shared relay is available, each peer queries an external IPv4 STUN service on TCP 3478. Use only with trusted members and consent to sharing your public endpoint with the service. No payload traverses STUN. Shared relay observation remains available with separate relay permissions.
 - Visibility means a candidate passed filtering. Overlapping private networks can give false positives. When both peers support TCP STUN, about ten seconds of unsuccessful host attempts or a valid peer mapping triggers a bounded mapping attempt. Active authentication and confirmed paths are preserved. Expired signaling stops unfinished attempts. In trial and autoIssues, phase, visibility and lastHostFailure describe current progress, peer feedback and the previous host failure. A listener timeout does not imply a dial attempt.
-- Windows 2.2.8 waits for writability and zero SO_ERROR before sending TCP Binding requests. For stunDown, trial or autoIssues under status.tcpRelay reports stage, systemCode and elapsedMs without endpoint details. Zero means no system error was available. Retries clear the previous diagnostics. Public Binding success does not establish NAT traversal at a particular site.
+- Windows 2.2.9 waits for writability and zero SO_ERROR before sending TCP Binding requests. For stunDown, trial or autoIssues under status.tcpRelay reports stage, systemCode and elapsedMs without endpoint details. Zero means no system error was available. Retries clear the previous diagnostics. Public Binding success does not establish NAT traversal at a particular site.
+- A short-lived service may close after one response. Windows 2.2.9 withdraws the offer on EOF, rotates default services and backs off. A changed peer port cancels the pending attempt while retaining a valid local binding. Two lease-aware peers exchange expiry times, schedule simultaneous open 650 ms ahead and coordinate retries. Stage eof indicates stream closure. bindingReplies, serviceClosed and backoffMs report the reply count, closure and remaining delay. Both defaults closed after one response during Windows testing, preventing same-connection refresh. Upgrade both peers for lease coordination.
 - **TCP STUN.** The built-in IPv4 snapshots of stun.nextcloud.com and stun.freeswitch.org (46.225.95.169 and 147.182.188.245) were reachable at test time and may change. Set `ORBNET_TCP_STUN=IPv4:port` before daemon startup to override them (numeric address, port 1024–65535), or use `off` to disable external queries. Android uses built-in defaults without a UI override. Bindings refresh every six seconds on the same socket. Local observations expire after 11 seconds and peer offers after at most ten seconds. Binding is unauthenticated. Signaling authenticates the sender and the data path requires separate authentication. Public service testing covered mapping only.
 - **Trust and limitations.** After mutual requests the trusted relay reports the source address and port of each authenticated TCP connection over encrypted channels. Observations last eight seconds. MQTT coordinates a simultaneous open from the same interface and source port. An observation alone does not establish reachability. Destination-dependent mappings, filtering, clock skew and socket reuse limitations can prevent success. Normal routing retains UDP preference and relay fallback. Forced tests fail closed. Validation covers isolated dual NAT models and Windows loopback only. Public NAT and mobile device operation remain unverified.
 - **Independent MQTT verification.** Six temporary Windows clients on a loopback broker exercised real encrypted inbox delivery, zero-entry listening direct TCP, handshake timeout, one-sided provider exclusion, bidirectional shared relay traffic, authorization withdrawal and UDP recovery. No production identity, firewall change or network reconfiguration is involved. See [test instructions](tests/MULTIHOP.md).
@@ -163,7 +164,7 @@ Each TCP leg uses Noise IK to verify membership, network root key and the `ORB-T
 
 **Released in 2.1.0.** Native clients support IPv4 and IPv6 UDP direct links, candidate refresh and new handshakes after network changes, and single-hop relays. Existing `INTRO` messages assist candidate exchange and hole punching. They do not forward application traffic along a chain of introductions.
 
-**In testing for 2.2.8.** Isolation of peers sharing a public IP, mapping refresh and the Windows alternate port experiment are in the source. See the [Windows test build](#windows-test-build).
+**In testing for 2.2.9.** Isolation of peers sharing a public IP, mapping refresh and the Windows alternate port experiment are in the source. See the [Windows test build](#windows-test-build).
 
 ### Implementation order
 
