@@ -139,6 +139,26 @@ static void test_clock(void) {
 
 int main(void) {
     test_clock();
+    orb_node_t *policy=calloc(1,sizeof(*policy));
+    orb_peer_conn_t *peer=calloc(1,sizeof(*peer));
+    assert(policy && peer && !prefer_tcp(policy,peer,1000));
+    peer->quality.received[0]=peer->quality.received[1]=1000;
+    peer->quality.average[0]=peer->quality.average[1]=30;
+    assert(prefer_tcp(policy,peer,1000));
+    peer->quality.average[1]=31;
+    assert(!prefer_tcp(policy,peer,1000));
+    peer->quality.average[1]=29;
+    assert(prefer_tcp(policy,peer,1000));
+    policy->preference=PATH_UDP;
+    assert(!prefer_tcp(policy,peer,1000));
+    peer->quality.missed[0]=3;
+    assert(prefer_tcp(policy,peer,1000));
+    policy->preference=PATH_TCP;
+    peer->quality.missed[0]=0;
+    peer->quality.missed[1]=3;
+    assert(!prefer_tcp(policy,peer,1000));
+    free(peer); free(policy);
+    puts("PASS transport preference, equal RTT and missed probes");
 #ifdef _WIN32
     WSADATA w; assert(!WSAStartup(MAKEWORD(2,2),&w));
 #endif
@@ -151,6 +171,25 @@ int main(void) {
         pump(2500);
         assert(orb_tcp_path(a,a->peers));
         echo(a,a->peers); pump(200); assert(a->virt_echo_replies_rx==1);
+        if (!i) {
+            for(int j=0;j<2;j++) assert(orb_direct_open(&nodes[j]->direct,0,true));
+            for(int j=0;j<2;j++) {
+                orb_peer_conn_t *p=nodes[j]->peers;
+                p->direct_addr=endpoint(nodes[1-j]->direct.bound_port);
+                p->has_direct_addr=p->direct_verified=true;
+            }
+            pump(500);
+            assert(a->peers->quality.average[0] && a->peers->quality.average[1]);
+            a->peers->quality.average[1]=a->peers->quality.average[0];
+            assert(orb_tcp_path(a,a->peers));
+            a->preference=PATH_UDP;
+            assert(!orb_tcp_path(a,a->peers));
+            echo(a,a->peers); pump(200); assert(a->virt_echo_replies_rx==2);
+            a->preference=PATH_TCP;
+            assert(orb_tcp_path(a,a->peers));
+            echo(a,a->peers); pump(200); assert(a->virt_echo_replies_rx==3);
+            puts("PASS dual TCP/UDP encrypted probes and preference switching");
+        }
         a->state.members[1].revoked=true;
         pump(100); assert(!orb_tcp_path(a,a->peers));
         cleanup();

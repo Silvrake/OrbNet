@@ -79,6 +79,11 @@ typedef struct {
     uint64_t           last_keepalive_ms;
     uint64_t           last_ping_sent_ms;
     uint32_t           rtt_ms;
+    struct {
+        uint64_t next, pending[2], received[2];
+        uint32_t average[2];
+        unsigned missed[2];
+    } quality;
     uint64_t           tx_bytes;
     uint64_t           rx_bytes;
 
@@ -173,6 +178,7 @@ typedef struct {
     struct tcp_direct *stream;
     uint8_t trial_key[32];
     uint64_t trial_until, trial_packets, trial_probe;
+    enum { PATH_SMART, PATH_TCP, PATH_UDP } preference;
     bool auto_direct, auto_relay, auto_provide;
 #ifdef _WIN32
     bool managed_meta_tun;

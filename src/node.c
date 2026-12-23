@@ -125,10 +125,10 @@ static bool trial_peer(const orb_node_t *,const uint8_t *);
 orb_link_mode_t orb_node_peer_link_mode(const orb_node_t *node, const orb_peer_conn_t *pc) {
     if (!pc || !pc->in_use || !pc->sess.established) return LINK_OFFLINE;
     if (trial_peer(node,pc->node_pk)) return orb_tcp_path(node,pc) ? LINK_DIRECT_UNKNOWN : LINK_OFFLINE;
+    if (orb_tcp_path(node,pc)) return LINK_DIRECT_UNKNOWN;
     if (pc->direct_verified && pc->has_direct_addr) {
         return direct_link_mode(node, pc);
     }
-    if (orb_tcp_path(node,pc)) return LINK_DIRECT_UNKNOWN;
     if (pc->relay_via_id4 != 0) return LINK_RELAYED;
     return LINK_OFFLINE;
 }
@@ -789,6 +789,8 @@ static bool load_node_config(orb_node_t *node) {
     const cJSON *caps  = cJSON_GetObjectItemCaseSensitive(root, "caps");
     const cJSON *rdv   = cJSON_GetObjectItemCaseSensitive(root, "rdv");
     const cJSON *alt = cJSON_GetObjectItemCaseSensitive(root, "experimental_alt_ipv4");
+    const char *pref=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root,"transportPreference"));
+    node->preference=pref && !strcmp(pref,"tcp")?PATH_TCP:pref && !strcmp(pref,"udp")?PATH_UDP:PATH_SMART;
     node->auto_direct=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root,"autoDirect"));
     node->auto_relay=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root,"autoRelay"));
 #ifndef __ANDROID__
@@ -868,6 +870,7 @@ bool orb_node_save_config(const orb_node_t *node) {
     if (!node) return false;
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "net", node->joined ? node->state.net_root_pk_hex : "");
+    cJSON_AddStringToObject(root,"transportPreference",node->preference==PATH_TCP?"tcp":node->preference==PATH_UDP?"udp":"smart");
     cJSON_AddBoolToObject(root,"autoDirect",node->auto_direct);
     cJSON_AddBoolToObject(root,"autoRelay",node->auto_relay);
     cJSON_AddBoolToObject(root,"autoProvide",node->auto_provide);
@@ -1284,12 +1287,18 @@ typedef struct {
 
 #include "multihop.inc"
 #include "route_status.inc"
+#include "path_quality.inc"
 
 static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
                               const uint8_t *wire_pkt, size_t wire_len,
                               bool force_relay) {
     if (!force_relay && !pc->sim_block_direct && node->state.settings.allow_direct &&
         pc->direct_verified && pc->has_direct_addr) {
+        if (wire_pkt[0]==PKT_OUTER_DATA && !trial_peer(node,pc->node_pk) &&
+            orb_tcp_path(node,pc) && stream_send(node,pc,wire_pkt,wire_len)) {
+            pc->sent_route_ms=0;
+            return true;
+        }
         pc->tx_bytes += wire_len;
         if (send_active(node, pc, wire_pkt, wire_len, NULL)) return true;
         pc->tx_bytes-=wire_len;
@@ -2517,6 +2526,11 @@ static void process_bound_packet(orb_node_t *node,
             pc->relay_via_id4 = relay_via_id4;
         }
 
+        if (plen==9 && (inner_type==PKT_INNER_PING || inner_type==PKT_INNER_PONG)) {
+            if (direct_from || bound_key)
+                quality_receive(node,pc,inner_type,plain,bound_key!=NULL,now);
+            return;
+        }
         if (inner_type == PKT_INNER_ROUTE) {
             if (direct_from) receive_route(node,pc,plain,(size_t)plen);
             return;
@@ -2664,6 +2678,7 @@ static void node_check_network_change(orb_node_t *node, uint64_t now_ms, bool fo
         pc->next_direct_retry_ms = 0;
         pc->recovery_round = 0;
         pc->missed_keepalives = 0;
+        memset(&pc->quality,0,sizeof(pc->quality));
         pc->rtt_ms = 0;
         if (node->rdv_started) orb_rdv_watch_peer(&node->rdv, pc->node_pk, true);
     }
@@ -2790,6 +2805,11 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
     stream_step(node,now_ms);
     tcp_step(node, now_ms);
     auto_step(node,now_ms);
+    if (node->joined && !node->mesh_paused && node->state.settings.allow_direct)
+        for (size_t i=0;i<node->peer_count;i++) {
+            orb_peer_conn_t *p=&node->peers[i];
+            if (p->in_use) quality_step(node,p,now_ms);
+        }
     if (node->mesh_paused) return;
     if (alternate_owner(node, now_ms)) {
         drain_udp(node, now_ms, true);
@@ -3426,6 +3446,7 @@ void orb_node_leave_network(orb_node_t *node) {
     free(node->stream);
     node->stream=NULL;
     node->stream_saved[0]=0;
+    node->preference=PATH_SMART;
     node->auto_direct=node->auto_relay=node->auto_provide=false;
     node->tcp_saved[0] = 0;
     if (!node->tcp_env) {

@@ -71,13 +71,19 @@ static bool stream_allowed(const orb_node_t *n,const struct tcp_direct *s) {
 }
 
 static struct tcp_direct *auto_stream(const orb_node_t *,const orb_peer_conn_t *);
-const char *orb_tcp_path(const orb_node_t *n,const orb_peer_conn_t *p) {
+static const char *available_tcp(const orb_node_t *n,const orb_peer_conn_t *p) {
     const struct tcp_direct *s=auto_stream(n,p);
-    if (!s || !p || p->sim_block_direct || (p->direct_verified && !trial_peer(n,p->node_pk)) || !p->sess.established || !s->link.confirmed ||
+    if (!s || !p || p->sim_block_direct || !p->sess.established || !s->link.confirmed ||
         memcmp(p->node_pk,s->key,32) || !stream_allowed(n,s)) return NULL;
     if (s->observed) return "TCP IPv4 (SIM/NAT)";
     if (s->simultaneous) return s->address.ss_family==AF_INET ? "TCP IPv4 (SIM)" : "TCP IPv6 (SIM)";
     return s->address.ss_family==AF_INET ? "TCP IPv4" : "TCP IPv6";
+}
+
+const char *orb_tcp_path(const orb_node_t *n,const orb_peer_conn_t *p) {
+    const char *path=available_tcp(n,p);
+    if (!path || trial_peer(n,p->node_pk) || !p->direct_verified || !p->has_direct_addr) return path;
+    return prefer_tcp(n,p,orb_now_ms())?path:NULL;
 }
 
 static bool stream_send(orb_node_t *n,orb_peer_conn_t *p,const uint8_t *data,size_t len) {

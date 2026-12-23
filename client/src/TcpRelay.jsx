@@ -85,6 +85,16 @@ export default function TcpRelay({ config, online, refresh }) {
   const field = name => ({ value: draft[name], disabled: locked,
     onChange: e => setDraft({ ...draft, [name]: e.target.value }) });
   return <section className="card" style={{ padding: 22, marginTop: 16, display: 'grid', gap: 14 }}>
+    <fieldset disabled={!online || !config || busy} style={{border:0,padding:0,margin:0}}>
+      <legend style={{fontWeight:600}}>{t('直连选路')}</legend>
+      <div style={{display:'flex',flexWrap:'wrap',gap:16,margin:'10px 0'}}>
+        {Object.entries({smart:'智能择优',tcp:'TCP 优先',udp:'UDP 优先'}).map(([value,label])=>
+          <label key={value}><input type="radio" name="transportPreference" value={value}
+            checked={(c.preference || 'smart')===value} onChange={()=>apply({automatic:'preference',value})}/> {t(label)}</label>)}
+      </div>
+      <small>{t('智能模式选择平均延迟更低的直连，延迟相同优先 TCP。首选线路不可用时自动回退。')}</small>
+      {!c.autoDirect && <div><small>{t('要自动建立 TCP 备用线路，请在两端开启自动 TCP 直连。')}</small></div>}
+    </fieldset>
     {test && <div style={{display:'grid',gap:10,padding:16,border:'1px solid var(--border)',borderRadius:12}}>
       <strong>{t('强制 TCP 直连测试')}</strong>
       {test.key ? <>

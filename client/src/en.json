@@ -1,4 +1,10 @@
 {
+  "直连选路": "Direct connection preference",
+  "智能择优": "Smart",
+  "TCP 优先": "Prefer TCP",
+  "UDP 优先": "Prefer UDP",
+  "智能模式选择平均延迟更低的直连，延迟相同优先 TCP。首选线路不可用时自动回退。": "Smart selects the lower average RTT and favors TCP on ties. If the preferred path is unavailable, the other takes over.",
+  "要自动建立 TCP 备用线路，请在两端开启自动 TCP 直连。": "Enable automatic direct TCP on both peers to establish a standby TCP path.",
   "映射服务已关闭连接，正在退避": "Mapping service closed the connection, backing off",
   "监听等待超时": "Listener timed out",
   "候选可见性未确认": "Candidate visibility unconfirmed",

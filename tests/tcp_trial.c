@@ -19,7 +19,7 @@ int main(void) {
     setbuf(stdout,NULL);
     setup(3,AF_INET);
     orb_node_t *a=nodes[0],*b=nodes[1],*c=nodes[2];
-    a->auto_direct=false;
+    a->preference=PATH_UDP;a->auto_direct=false;
     a->auto_relay=b->auto_relay=c->auto_provide=false;
     for(int i=0;i<3;i++) assert(orb_direct_open(&nodes[i]->direct,0,true));
     for(int i=0;i<3;i++) for(int j=0;j<3;j++) if (i!=j) {

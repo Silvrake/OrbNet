@@ -732,6 +732,14 @@ static void auto_step(orb_node_t *n,uint64_t now) {
 static const char *auto_set(orb_node_t *n,const cJSON *req) {
     const char *field=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req,"automatic"));
     const cJSON *value=cJSON_GetObjectItemCaseSensitive(req,"enabled");
+    if (field && !strcmp(field,"preference")) {
+        const char *v=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req,"value"));
+        if (!v || (strcmp(v,"smart") && strcmp(v,"tcp") && strcmp(v,"udp"))) return "invalid";
+        int old=n->preference;
+        n->preference=!strcmp(v,"tcp")?PATH_TCP:!strcmp(v,"udp")?PATH_UDP:PATH_SMART;
+        if (!orb_node_save_config(n)) { n->preference=old; return "save"; }
+        return NULL;
+    }
     if (!field || !cJSON_IsBool(value)) return "invalid";
     bool *flag=!strcmp(field,"direct")?&n->auto_direct:!strcmp(field,"relay")?&n->auto_relay:
         !strcmp(field,"provide")?&n->auto_provide:NULL;
@@ -800,6 +808,7 @@ static void auto_status(const orb_node_t *n,cJSON *o) {
         cJSON_AddNumberToObject(test,"seconds",(n->trial_until-now+999)/1000);
         cJSON_AddNumberToObject(test,"packets",n->trial_packets);
     }
+    cJSON_AddStringToObject(o,"preference",n->preference==PATH_TCP?"tcp":n->preference==PATH_UDP?"udp":"smart");
     cJSON_AddBoolToObject(o,"autoDirect",n->auto_direct);
     cJSON_AddBoolToObject(o,"autoRelay",n->auto_relay);
     cJSON_AddBoolToObject(o,"autoProvide",n->auto_provide);
