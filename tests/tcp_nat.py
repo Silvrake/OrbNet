@@ -1,6 +1,7 @@
 """Run with unshare -Urn python3 tests/tcp_nat.py TEST NODE MODE.
 Each child gets its own network namespace. Userspace models two translating
 routers with per-destination inbound filters. No host route or firewall edits."""
+from collections import deque
 import array,ctypes,fcntl,os,select,socket,struct,subprocess,sys,time
 
 exe,node,mode=sys.argv[1:]
@@ -114,7 +115,15 @@ def transmit(fd,p):
     z[10:12]=z[36:38]=bytes(2)
     z[10:12]=struct.pack('!H',checksum(bytes(z[:20])))
     z[36:38]=struct.pack('!H',checksum(bytes(z[12:20])+struct.pack('!HH',6,len(z)-20)+bytes(z[20:])))
-    os.write(next(k for k,v in fds.items() if v==dst),z)
+    target=next(k for k,v in fds.items() if v==dst)
+    # Delay broker-to-peer packets only. STUN and peer TCP remain independent.
+    if src==2 and sp==1883 and mqtt_delay:
+        pending.append((time.monotonic()+mqtt_delay,target,z))
+    else:
+        os.write(target,z)
+
+mqtt_delay=float(os.getenv("MQTT_DELAY_MS","0"))/1000
+pending=deque()
 
 mappings={}
 syns=set()
@@ -124,6 +133,9 @@ try:
     results={}
     deadline=time.monotonic()+(60 if mode=="expiry" else 43)
     while time.monotonic()<deadline and len(results)<2:
+        while pending and pending[0][0]<=time.monotonic():
+            _,target,packet=pending.popleft()
+            os.write(target,packet)
         for fd in select.select(list(fds),[],[],.02)[0]:
             transmit(fd,os.read(fd,65535))
         for i in (0,1):

@@ -470,6 +470,14 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
         p->error="observed";
         return false;
     }
+    /* Budget for the offer and its acknowledgement across both MQTT hops.
+     * Never extend either endpoint's observation to fit the schedule. */
+    bool leased=via==UINT32_MAX && p->lease_aware;
+    uint64_t start=leader?now+5000:p->remote_start;
+    if (leased && start>=expires) {
+        p->error="stunPeer";
+        return false;
+    }
     char spec[160],hex[65];
     orb_hex_encode(p->key,32,hex);
     snprintf(spec,sizeof(spec),"sim|%s|%s|%u|%u",hex,ip,ntohs(target.sin_port),ntohs(local.sin_port));
@@ -487,7 +495,7 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
     p->source=local;
     p->target=target;
     p->via=via;
-    p->start=leader?now+((via==UINT32_MAX && p->lease_aware)?650:5000):p->remote_start;
+    p->start=start;
     p->rotate=p->start+7000;
     p->publish=0;
     p->error="observed";
