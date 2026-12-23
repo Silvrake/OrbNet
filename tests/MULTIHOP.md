@@ -25,8 +25,15 @@ Topology reports come from each relay's authenticated session. Internal relay ed
 
 The tests use simulated failures and timer adjustments. They do not measure WAN convergence, throughput, MTU fragmentation, hostile relay behavior or real Android VPN operation. The legacy DLL test covers direct UDP compatibility, not a mixed-version relay chain. A valid relay may drop traffic or report misleading metrics. Endpoints still authenticate the inner packet.
 
-## Local builds
+## Initial builds at 778f786
 
 - Windows x64 used WSL MinGW for the daemon and resources and Windows Node.js, Go 1.27.4 and NSIS for the UI, shell and installer. The WSL environment lacked Node.js. A local previous build supplied the unchanged NAT DLL and corresponding notices after a recursive source comparison of `nat/` found no differences. The NAT DLL was not recompiled. Desktop downloads were checked by `tools/desktop-deps.py`.
 - Android ARM64 used `bash build.sh android` with the local SDK and NDK. Both localized app assets and the native library contain the relay path field.
-- Both artifacts passed `python tools/check-build.py windows` and `python tools/check-build.py android` respectively. Neither was installed, published or deployed.
+- Both artifacts passed `python tools/check-build.py windows` and `python tools/check-build.py android` respectively. Neither initial artifact was installed, published or deployed.
+
+
+## 2.2.0 Test and Android 0.9.24-alpha
+
+The download builds use a fresh Windows x64 daemon, Go NAT DLL, desktop shell, web assets and NSIS installer. The installer retains the existing application ID and install directory and is unsigned. The ARM64 APK uses package `net.orbnet.mobile`, versionCode 55 and the 0.9.22 alpha certificate (SHA-256 `76a1bb082854dddf1d18a3c2ea34f15ea218886f38c8ef2b7fcb7de9edd76b1b`). The local development signing script uses a machine-specific key. A local 0.9.23-alpha build with another signer cannot be upgraded in place with the download APK.
+
+Validate versions, certificate fingerprints and packaged payloads before distribution. Package inspection does not test a live upgrade. No client should be restarted during these checks. The macOS version resource is updated for the same source tree. A macOS installer requires a reachable native build host.

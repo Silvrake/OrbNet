@@ -4,7 +4,7 @@
 
 OrbNet 通过加密的对等连接让不同网络中的设备互访。Windows、macOS 和 Android 共用组网核心。即使底层连接切换到 IPv6，应用仍可使用原来的虚拟 IPv4 地址。
 
-**版本选择**　桌面稳定版是 2.1.0。Windows 2.1.1 Test2 仅供测试，本地构建使用 Test-local 文件名。Android 发布链接指向 0.9.22 alpha，当前源码为 0.9.23-alpha。实验与规划见下文。
+**版本选择**　已发布版本仍为桌面 2.1.0 和 Android 0.9.22 alpha。本次源码版本为桌面 **2.2.0 Test**、Android **0.9.24-alpha**（versionCode 55）。Windows 本地构建保留 Test-local 后缀。
 
 [参与贡献](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [GPL-3.0-only](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码包范围](SOURCE_SNAPSHOT.md)
 
@@ -16,7 +16,7 @@ OrbNet 通过加密的对等连接让不同网络中的设备互访。Windows、
 
 | 目标 | 命令 | 源码 ZIP 解压后的输出 |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.1.1-Test-local-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.0-Test-local-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -55,7 +55,7 @@ Mac 从用户目录的调试版升级时，先在菜单栏退出旧实例，确�
 
 ## Windows 测试版
 
-**2.1.1 Test2** 供 Windows x64 测试，尚未发布为稳定版。测试安装包 `OrbNet-Setup-2.1.1-Test2-x64.exe` 未签名，安装前请核对同名 `.sha256` 文件。上方稳定版链接仍指向 2.1.0。
+**2.2.0 Test** 包含 UDP 恢复、可选 TCP 直连和中转实验、自动 UDP 多跳中转。Windows 测试包 `OrbNet-Setup-2.2.0-Test-x64.exe` 未签名，安装前请核对同名 SHA-256 文件。下载站的 `OrbNet-Android-0.9.24-alpha-arm64.apk` 沿用已发布 0.9.22 alpha 的证书。签名不同的本地调试包无法直接覆盖升级，切换前请备份身份和配置。详见[回环测试与限制](tests/MULTIHOP.md)。公网、macOS 原生运行和 Android 真机升级仍待验证。
 
 - **同公网 IP 的多个节点**。按认证身份管理会话，按 IP 和端口匹配对端。经认证的 IPv4 漫游只淘汰该节点旧公网端点对应的候选。中转来源必须匹配唯一且已验证的直连中转节点。
 - **公网映射变化**。即使网卡地址没变，STUN 发现公网 IP 或端口变化后也会刷新通告并重新探测。持续失败时按节点退避，恢复间隔从 5 秒逐步增加到 160 秒。多个节点共用额外的 STUN 刷新限额，单个离线节点不会触发主套接字重置。
@@ -154,7 +154,7 @@ Windows 组网页面的 **断开组网（保留 Clash）** 保留成员身份，
 
 **已发布（2.1.0）**　原生组网支持 IPv4/IPv6 UDP 直连、换网后刷新候选与重新握手，以及单节点中转。现有 `INTRO` 只协助交换候选、打洞，不沿介绍链转发业务数据。
 
-**测试中（2.1.1）**　同公网 IP 节点隔离、映射刷新和 Windows 备用端口实验已纳入源码，详见 [Windows 测试版](#windows-测试版)。
+**测试中（2.2.0）**　同公网 IP 节点隔离、映射刷新和 Windows 备用端口实验已纳入源码，详见 [Windows 测试版](#windows-测试版)。
 
 ### 实施顺序
 
@@ -170,7 +170,7 @@ Windows 组网页面的 **断开组网（保留 Clash）** 保留成员身份，
        中转  中转
    ```
 
-   默认每条路径最多经过 **3 个中转节点**。验证拓扑通告的来源和时效，按延迟、丢包、负载和跳数选路。逐跳检查权限并限流，业务数据由首尾节点端到端加密。用已访问节点列表和跳数上限防环。断链立即切换备用路径，无路时退避重试。直连或更短路径持续稳定后再切回，避免频繁切换。仅让支持多跳的节点参与多跳转发，混版网络保留直连和单中转。
+   测试版支持最多 **3 个 UDP 中转节点**，按 RTT、活跃转发对数和跳数计分。静默超时触发重选，目前没有独立的丢包率评分。详见[自动多跳中转](#自动多跳中转)。
 
 ### 组网验收矩阵
 

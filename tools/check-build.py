@@ -12,13 +12,15 @@ def require(ok, message):
 root = Path("release")
 require(len(sys.argv) == 2, "pass windows or android")
 if sys.argv[1] == "windows":
-    artifact = root/"OrbNet-Setup-2.1.1-Test-local-x64.exe"
+    artifact = root/"OrbNet-Setup-2.2.0-Test-local-x64.exe"
     require(artifact.read_bytes().startswith(b"MZ"), "NSIS header")
     app = root/"app"
     for name in ("OrbNet.exe", "orbnetd.exe", "orbnat.dll", "clash-core.exe", "wintun.dll"):
         data = (app/name).read_bytes()
         offset = struct.unpack_from("<I", data, 60)[0]
         require(data[offset:offset+6] == b"PE\0\0\x64\x86", name)
+    for name in ("OrbNet.exe", "orbnetd.exe"):
+        require("2.2.0.0".encode("utf-16le") in (app/name).read_bytes(), name + " version")
     require(b"\xab\xcd\xefMaxMind.com" in (app/"country.mmdb").read_bytes()[-1024:], "MMDB metadata")
     for name in ("notices/LICENSE", "DBIP-LICENSE.txt", "NAT-LICENSES.txt", "notices/third_party/wintun/LICENSE.txt", "notices/third_party/Mihomo-LICENSE.txt"):
         require((app/name).stat().st_size > 0, name)
@@ -34,6 +36,7 @@ elif sys.argv[1] == "android":
                      "assets/index.html", "assets/app.js", "assets/en-index.html", "assets/en-app.js", "assets/en.json"):
             require(apk.getinfo(name).file_size > 0, name)
         for prefix in ("", "en-"):
+            require(b"0.9.24" in apk.read("assets/" + prefix + "app.js"), "Android UI version")
             require(b"Orb.action(&quot;language&quot;" in apk.read("assets/" + prefix + "app.js"), "language selector")
         require(b"Lcom/github/catvod/crawler/Spider;" in apk.read("classes.dex"), "Spider ABI")
 else:

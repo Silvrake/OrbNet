@@ -4,7 +4,7 @@
 
 OrbNet connects devices across networks over encrypted peer links. Windows, macOS and Android share a networking core. Applications can keep using the same virtual IPv4 address even when the connection switches to IPv6.
 
-**Choosing a version.** The stable desktop release is **2.1.0**. Windows **2.1.1 Test2** is for testing. Local builds use the Test-local suffix. The Android release link points to 0.9.22 alpha and this tree builds 0.9.23-alpha.
+**Choosing a version.** Desktop 2.1.0 and Android 0.9.22 alpha remain the published releases. This tree builds desktop **2.2.0 Test** and Android **0.9.24-alpha** (versionCode 55). Local Windows builds use the Test-local suffix.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [GPL-3.0-only](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Source archive contents](SOURCE_SNAPSHOT.md)
 
@@ -16,7 +16,7 @@ Install the tools below and run the command for your platform from the source ro
 
 | Target | Command | Output relative to the extracted source ZIP |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.1.1-Test-local-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.0-Test-local-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -55,7 +55,7 @@ When upgrading a Mac debug build in your home directory, quit it from the menu b
 
 ## Windows test build
 
-**2.1.1 Test2** is for Windows x64 testing. Check the matching `.sha256` before installing the unsigned `OrbNet-Setup-2.1.1-Test2-x64.exe`. The stable link still points to 2.1.0.
+**2.2.0 Test** includes UDP recovery, opt-in TCP direct and relay experiments, and automatic UDP relay chains. Verify the matching SHA-256 before installing the unsigned `OrbNet-Setup-2.2.0-Test-x64.exe`. The test server’s `OrbNet-Android-0.9.24-alpha-arm64.apk` uses the published 0.9.22 alpha certificate. Locally signed builds with a different certificate cannot upgrade in place. Back up your identity and settings before changing builds. See the [loopback results and limits](tests/MULTIHOP.md). WAN behavior, native macOS and Android device upgrades remain unverified.
 
 - **Shared public IPs.** Sessions use authenticated identities. Endpoints match on both IP and port. Authenticated IPv4 roaming retires only that peer’s old endpoint candidates. Relayed packets must come from a uniquely identifiable, verified direct relay.
 - **Mapping changes.** A public IP or port change observed by STUN triggers fresh announcements and probes even if the interface address remains unchanged. Recovery backs off per peer from 5 to 160 seconds. Extra STUN refreshes share a budget. One offline peer cannot reset the primary socket.
@@ -142,7 +142,7 @@ Each TCP leg uses Noise IK to verify membership, network root key and the `ORB-T
 
 **Released in 2.1.0.** Native clients support IPv4 and IPv6 UDP direct links, candidate refresh and new handshakes after network changes, and single-hop relays. Existing `INTRO` messages assist candidate exchange and hole punching. They do not forward application traffic along a chain of introductions.
 
-**In testing for 2.1.1.** Isolation of peers sharing a public IP, mapping refresh and the Windows alternate port experiment are in the source. See the [Windows test build](#windows-test-build).
+**In testing for 2.2.0.** Isolation of peers sharing a public IP, mapping refresh and the Windows alternate port experiment are in the source. See the [Windows test build](#windows-test-build).
 
 ### Implementation order
 
@@ -158,7 +158,7 @@ Work is listed in dependency order. The single-hop TCP experiment is described a
        relay relay
    ```
 
-   Allow at most **three relays** per path by default. Authenticate topology announcements and check freshness. Select by latency, loss, load and hop count. Enforce permissions and rate limits at each hop, with end-to-end payload encryption. Track visited nodes and cap hops to prevent loops. Fail over immediately on a break or back off if no route exists. Switch back only after a shorter or direct path stays stable. Only capable nodes participate in multi-hop forwarding. Mixed versions retain direct and single-hop options.
+   The test build supports up to **three UDP relays**. It scores RTT, active pairs and hop count. Silence triggers failover. The score has no independent loss estimate. See [automatic multi-hop relaying](#automatic-multi-hop-relaying).
 
 ### Network acceptance matrix
 
