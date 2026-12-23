@@ -551,7 +551,10 @@ static int test_four_node_decentralized_mesh(void) {
     ASSERT_TRUE(c_to_d->sess.established && d_to_c->sess.established &&
                 c_to_d->direct_verified && d_to_c->direct_verified,
                 "Roaming pair retries direct while a selected relay is unreachable");
-    /* Drain delayed relay messages before the next independent scenario. */
+    /* Drain delayed relay messages and publish B's actual links before
+     * testing relay fallback. The next periodic broadcast can be up to 10s
+     * away, longer than the dead-candidate scenario's 3.75s window. */
+    nB->last_topo_bcast_ms = nB->last_housekeeping_ms = 0;
     pump_mesh(brk,mesh_no_a,3,400);
     for (int with_candidate = 1; with_candidate >= 0; with_candidate--) {
         for (size_t i = 0; i < 2; i++) {

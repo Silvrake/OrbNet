@@ -66,9 +66,11 @@ In current Windows and macOS source builds, open **Experiments → Alternate por
 
 After a successful UDP send, 30 seconds without authenticated traffic from that peer on the same path triggers route selection. Idle time alone does not start this timer. A silent relay is skipped for 30 seconds for that destination only.
 
-With the experiment enabled, two full members can recover without a common relay while their encrypted session is still valid. The primary mapping must be stable and repeated direct retries must have failed. The target must be the last authenticated IPv4 endpoint or a public candidate received within 60 seconds through the encrypted inbox or a verified introduction. The alternate socket runs its own STUN exchange and advertises its mapping to the target. Only an encrypted PONG matching a random challenge on that socket switches the peer. Any working relay remains available during verification. Other peers keep their original ports.
+With the experiment enabled, two full members can try an alternate port after repeated direct failures while the primary mapping is stable. The target must be the last authenticated IPv4 endpoint or a public candidate received within 60 seconds through the encrypted inbox or a verified introduction. The alternate socket runs its own STUN exchange and advertises its mapping to the target. Any working relay stays available during verification. Other peers keep their original ports.
 
-Each daemon can hold one alternate socket. Verification times out after 12 seconds. Retry delays are 30–35 seconds globally and 180–195 seconds per peer. Normal reconnection takes over after 75 seconds without authenticated session traffic. Offline peers without an established session cannot allocate a port.
+After a restart or session expiry, peers without a common relay can reconnect through the alternate port. They complete the existing Noise IK handshake on that socket and use the new keys for a random challenge. Application traffic starts only after a matching encrypted PONG. An existing session can proceed directly to the challenge. Membership, revocation and access controls apply in both cases. Pending members and peers without a trusted candidate cannot trigger a trial.
+
+Each daemon can hold one alternate socket. The handshake and challenge share a 12-second deadline. Failure closes the socket, clears temporary keys and resumes normal reconnection. Retry delays are 30–35 seconds globally and 180–195 seconds per peer. Existing sessions expire after 75 seconds without authenticated traffic.
 
 ### Test2 verification scope
 

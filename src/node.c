@@ -174,13 +174,13 @@ static void close_alternate(orb_node_t *node) {
     }
     orb_direct_close(&node->alternate.transport);
     uint64_t after = node->alternate.open_after_ms;
-    memset(&node->alternate, 0, sizeof(node->alternate));
+    crypto_wipe(&node->alternate, sizeof(node->alternate));
     node->alternate.open_after_ms = after;
 }
 
 static orb_direct_t *candidate_transport(orb_node_t *node, const orb_peer_conn_t *pc) {
     if (owns_alternate(node, pc) && node->alternate.transport.has_public_addr &&
-        pc->sess.established && pc->sess.local_idx == node->alternate.local_idx)
+        (node->alternate.cold || (pc->sess.established && pc->sess.local_idx == node->alternate.local_idx)))
         return &node->alternate.transport;
     return &node->direct;
 }
@@ -199,7 +199,7 @@ bool orb_node_set_alternate(orb_node_t *node, bool enabled) {
 }
 
 static bool alternate_allowed(const orb_node_t *node, const orb_peer_conn_t *pc) {
-    if (!node->joined || node->mesh_paused || !pc || !pc->in_use || !pc->sess.established ||
+    if (!node->joined || node->mesh_paused || node->joining_in_progress || !pc || !pc->in_use ||
         pc->sim_block_direct || !node->state.settings.allow_direct ||
         orb_state_is_revoked(&node->state, pc->node_pk)) return false;
     const orb_member_info_t *me = orb_state_find_member(&node->state, node->node_kp.pk);
@@ -210,8 +210,9 @@ static bool alternate_allowed(const orb_node_t *node, const orb_peer_conn_t *pc)
 
 static bool alternate_control(orb_node_t *node, orb_peer_conn_t *pc, uint8_t type, const uint8_t data[8]) {
     uint8_t wire[5 + ORB_PKT_OVERHEAD + 8] = {PKT_OUTER_DATA};
-    put_be32_u(wire + 1, pc->sess.remote_idx);
-    int n = orb_pkt_seal(&pc->sess, type, data, 8, wire + 5, sizeof(wire) - 5);
+    orb_session_t *session = node->alternate.cold ? &node->alternate.pending : &pc->sess;
+    put_be32_u(wire + 1, session->remote_idx);
+    int n = orb_pkt_seal(session, type, data, 8, wire + 5, sizeof(wire) - 5);
     return n > 0 && orb_direct_sendto(&node->alternate.transport, wire, 5 + (size_t)n,
                                       &node->alternate.target);
 }
@@ -670,12 +671,15 @@ static void on_rdv_inbox(void *user, const uint8_t sender_pk[32],
 
     orb_peer_conn_t *pc = ensure_peer_conn(node, sender_pk);
     if (pc) {
-        record_peer_candidates(node, pc, j, json_payload, true, "inbox",
-                               sender_ts_ms <= orb_now_ms() ? sender_ts_ms : 0);
+        uint64_t now = orb_now_ms();
+        /* Match the signed introduction clock tolerance without letting a
+         * future timestamp pin a candidate beyond the local freshness window. */
+        uint64_t observed = sender_ts_ms;
+        if (observed > now) observed = observed - now <= 60000 ? now : 0;
+        record_peer_candidates(node, pc, j, json_payload, true, "inbox", observed);
 
         /* Send hole-punch packets / reply inbox if they don't know our address yet */
         const cJSON *want_reply = cJSON_GetObjectItemCaseSensitive(j, "want_reply");
-        uint64_t now = orb_now_ms();
         if (cJSON_IsTrue(want_reply) && now >= pc->inbox_reply_after_ms) {
             pc->inbox_reply_after_ms = now + 3000;
             char *my_cands = orb_direct_build_cands_json(candidate_transport(node, pc));
@@ -1282,6 +1286,7 @@ static bool can_probe6(const orb_node_t *node, const orb_peer_conn_t *pc) {
 
 static void node_initiate_handshake(orb_node_t *node, orb_peer_conn_t *pc, bool via_relay) {
     if (!node || !pc) return;
+    if (!via_relay && owns_alternate(node, pc) && node->alternate.cold) return;
 
     /* Check mutual ACL prohibition (Section 12.3: don't even connect if mutually forbidden) */
     const orb_member_info_t *me = orb_state_find_member(&node->state, node->node_kp.pk);
@@ -1541,6 +1546,8 @@ static bool start_alternate(orb_node_t *node, orb_peer_conn_t *pc, uint64_t now)
         !node->alternate_enabled || !node->direct.has_public_addr ||
         !orb_sockaddr_equal(&node->observed_mapping, &node->direct.public_addr) ||
         !alternate_allowed(node, pc)) return false;
+    if (!pc->sess.established && (pc->direct_fail_count < 2 || pick_best_relay_for(node, pc)))
+        return false;
     const struct sockaddr_in *target = alternate_target(node, pc, now), *server = NULL;
     if (!target) return false;
     for (size_t i = 0; i < 2; i++) {
@@ -1557,6 +1564,7 @@ static bool start_alternate(orb_node_t *node, orb_peer_conn_t *pc, uint64_t now)
         !orb_direct_open_alternate(&node->alternate.transport, server, node->loopback_test_mode, now))
         return false;
     node->alternate.open = true;
+    node->alternate.cold = !pc->sess.established;
     node->alternate.expires_ms = now + 12000;
     node->alternate.local_idx = pc->sess.local_idx;
     node->alternate.target = *target;
@@ -1567,7 +1575,9 @@ static bool start_alternate(orb_node_t *node, orb_peer_conn_t *pc, uint64_t now)
 static orb_peer_conn_t *alternate_owner(orb_node_t *node, uint64_t now) {
     if (!node->alternate.open) return NULL;
     orb_peer_conn_t *pc = orb_node_find_peer_conn(node, node->alternate.owner);
-    if (!alternate_allowed(node, pc) || pc->sess.local_idx != node->alternate.local_idx ||
+    if (!alternate_allowed(node, pc) || !node->alternate_enabled ||
+        (node->alternate.cold ? pc->sess.established :
+         (!pc->sess.established || pc->sess.local_idx != node->alternate.local_idx)) ||
         !can_probe_endpoint(node, &node->alternate.target) ||
         (node->alternate.verified ? !pc->direct_verified :
          (pc->direct_verified || now >= node->alternate.expires_ms))) {
@@ -1613,8 +1623,22 @@ static void step_alternate(orb_node_t *node, uint64_t now) {
             return;
         }
         node->alternate.target = *target;
+        if (node->alternate.cold) crypto_wipe(&node->alternate.pending, sizeof(node->alternate.pending));
     }
     node->alternate.probe_after_ms = now + 3000;
+    /* A restarted member has no transport keys. Run ordinary Noise IK
+     * on this socket, keeping its transcript separate until the PONG. */
+    if (node->alternate.cold && !node->alternate.pending.established) {
+        uint8_t wire[256] = {PKT_OUTER_HANDSHAKE1};
+        uint32_t idx;
+        if (!orb_random_bytes((uint8_t *)&idx, sizeof(idx))) { close_alternate(node); return; }
+        idx = (idx & 0x7fffffffu) | 1u;
+        int len = orb_noise_write_msg1(&node->alternate.hs, &node->node_kp, pc->node_pk,
+                                       idx, now, NULL, 0, wire + 5, sizeof(wire) - 5);
+        if (len <= 0 || !orb_direct_sendto(d, wire, 5 + (size_t)len, &node->alternate.target))
+            close_alternate(node);
+        return;
+    }
     if (!alternate_control(node, pc, PKT_INNER_PING, node->alternate.challenge)) close_alternate(node);
 }
 
@@ -2103,6 +2127,11 @@ static void process_e2e_packet(orb_node_t *node,
     uint8_t outer_type = pkt[0];
     uint32_t rx_idx = get_be32_u(pkt + 1);
 
+    bool trial = direct_from && direct_from->alternate && node->alternate.cold;
+    orb_peer_conn_t *owner = trial ? alternate_owner(node, now) : NULL;
+    if (trial && (!owner || !node->alternate.probe_after_ms ||
+                  !orb_sockaddr_equal(&direct_from->v4, &node->alternate.target))) return;
+
     if (outer_type == PKT_OUTER_HANDSHAKE1) {
         if (direct_from && !orb_direct_allow_handshake_src(&node->direct, rate_key(direct_from), now)) {
 #ifdef __ANDROID__
@@ -2115,6 +2144,12 @@ static void process_e2e_packet(orb_node_t *node,
         int app_len = orb_noise_read_msg1(&hs, &node->node_kp, pkt + 5, len - 5, app_pl, sizeof(app_pl) - 1);
         if (app_len < 0) {
             debug_handshake_drop(node, 1, direct_from != NULL, "authentication");
+            return;
+        }
+
+        /* A trial cannot enroll anyone or change network state. */
+        if (trial && (app_len || memcmp(hs.remote_s, owner->node_pk, 32))) {
+            crypto_wipe(&hs, sizeof(hs));
             return;
         }
 
@@ -2197,8 +2232,9 @@ static void process_e2e_packet(orb_node_t *node,
         }
 
         /* Simultaneous initiation tie-breaker (Section 10.3: smaller pubkey is initiator) */
-        if (pc->hs_in_progress && !(direct_from && pc->relay_only_attempt) &&
-            (now - pc->hs_started_ms < 3000) &&
+        if ((trial ? node->alternate.hs.local_idx != 0 :
+             (pc->hs_in_progress && !(direct_from && pc->relay_only_attempt) &&
+              now - pc->hs_started_ms < 3000)) &&
             memcmp(node->node_kp.pk, pc->node_pk, 32) < 0) {
             /* We have smaller pubkey and already initiated -> ignore their simultaneous Msg 1 */
             debug_handshake_drop(node, 1, direct_from != NULL, "simultaneous-initiation");
@@ -2218,6 +2254,17 @@ static void process_e2e_packet(orb_node_t *node,
         int m2len = orb_noise_write_msg2(&hs, resp_idx, NULL, 0,
                                          msg2_wire + 5, sizeof(msg2_wire) - 5, &new_sess);
         if (m2len <= 0) return;
+        if (trial) {
+            node->alternate.pending = new_sess;
+            crypto_wipe(&new_sess, sizeof(new_sess));
+            crypto_wipe(&hs, sizeof(hs));
+            crypto_wipe(&node->alternate.hs, sizeof(node->alternate.hs));
+            if (!orb_direct_sendto(&node->alternate.transport, msg2_wire, 5 + (size_t)m2len,
+                                   &node->alternate.target) ||
+                !alternate_control(node, pc, PKT_INNER_PING, node->alternate.challenge))
+                close_alternate(node);
+            return;
+        }
 
 #ifdef __ANDROID__
         if (direct_from) pc->punch_stats.h1_ok++;
@@ -2266,6 +2313,18 @@ static void process_e2e_packet(orb_node_t *node,
     }
 
     if (outer_type == PKT_OUTER_HANDSHAKE2) {
+        if (trial) {
+            if (!rx_idx || rx_idx != node->alternate.hs.local_idx) return;
+            /* A malformed response must not consume the pending transcript. */
+            orb_noise_hs_t hs = node->alternate.hs;
+            int result = orb_noise_read_msg2(&hs, pkt + 5, len - 5, NULL, 0, &node->alternate.pending);
+            crypto_wipe(&hs, sizeof(hs));
+            if (result < 0) return;
+            crypto_wipe(&node->alternate.hs, sizeof(node->alternate.hs));
+            if (!alternate_control(node, owner, PKT_INNER_PING, node->alternate.challenge))
+                close_alternate(node);
+            return;
+        }
         orb_peer_conn_t *pc = find_peer_by_local_idx(node, rx_idx);
         if (!pc || !pc->hs_in_progress) {
             debug_handshake_drop(node, 2, direct_from != NULL, "no-pending-handshake");
@@ -2310,8 +2369,10 @@ static void process_e2e_packet(orb_node_t *node,
     }
 
     if (outer_type == PKT_OUTER_DATA) {
-        orb_peer_conn_t *pc = find_peer_by_local_idx(node, rx_idx);
-        if (!pc || !pc->sess.established) return;
+        orb_peer_conn_t *pc = trial ? owner : find_peer_by_local_idx(node, rx_idx);
+        if (!pc) return;
+        orb_session_t *session = trial ? &node->alternate.pending : &pc->sess;
+        if (!session->established || session->local_idx != rx_idx) return;
         if (direct_from && pc->sim_block_direct) return;
         if (orb_state_is_revoked(&node->state, pc->node_pk)) {
             pc->sess.established = false;
@@ -2319,7 +2380,7 @@ static void process_e2e_packet(orb_node_t *node,
         }
 
         bool alternate = direct_from && direct_from->alternate;
-        if (alternate && (!owns_alternate(node, pc) || pc->sess.local_idx != rx_idx ||
+        if (alternate && !trial && (!owns_alternate(node, pc) ||
             node->alternate.local_idx != rx_idx || !node->alternate.probe_after_ms ||
             !orb_sockaddr_equal(&node->alternate.target, &direct_from->v4))) return;
         if (alternate && !node->alternate.verified) {
@@ -2329,16 +2390,30 @@ static void process_e2e_packet(orb_node_t *node,
             if (len != 5 + ORB_PKT_OVERHEAD + 8 ||
                 (pkt[6] != PKT_INNER_PING && pkt[6] != PKT_INNER_PONG)) return;
             uint8_t type, token[8];
-            if (orb_pkt_open(&pc->sess, pkt + 5, len - 5, &type, token, sizeof(token)) != 8) return;
+            if (orb_pkt_open(session, pkt + 5, len - 5, &type, token, sizeof(token)) != 8) return;
             if (type == PKT_INNER_PING) {
                 alternate_control(node, pc, PKT_INNER_PONG, token);
                 return;
             }
             if (type != PKT_INNER_PONG || memcmp(token, node->alternate.challenge, 8)) return;
+            if (trial) {
+                pc->sess = *session;
+                crypto_wipe(session, sizeof(*session));
+                node->alternate.cold = false;
+                node->alternate.local_idx = rx_idx;
+                pc->hs_in_progress = false;
+                memset(pc->last_sent_digest, 0, sizeof(pc->last_sent_digest));
+            }
             node->alternate.verified = true;
             authenticated_direct_path(pc, direct_from, now);
             pc->relay_via_id4 = 0;
             pc->missed_keepalives = 0;
+            if (trial) {
+                if (node->rdv_started) orb_rdv_watch_peer(&node->rdv, pc->node_pk, false);
+                if (node->caps_pending_sync) node->last_caps_req_ms = 0;
+                send_state_digest_to_peer(node, pc);
+                orb_node_ping_peer(node, pc->node_pk);
+            }
             return;
         }
 
@@ -2540,6 +2615,8 @@ static void drain_udp(orb_node_t *node, uint64_t now_ms, bool alternate) {
         if (from.alternate) {
             if (!orb_sockaddr_equal(&from.v4, &node->alternate.target)) continue;
             if (rxbuf[0] != PKT_OUTER_DATA &&
+                !(node->alternate.cold && (rxbuf[0] == PKT_OUTER_HANDSHAKE1 ||
+                                           rxbuf[0] == PKT_OUTER_HANDSHAKE2)) &&
                 !(node->alternate.verified && rxbuf[0] == PKT_OUTER_RELAY)) continue;
         }
 #ifdef __ANDROID__
@@ -2763,6 +2840,7 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
                         probe_session_candidates(node, pc, now_ms);
                     }
                 } else {
+                    if (owns_alternate(node, pc) && node->alternate.cold) continue;
                     /* Disconnected: coordinate via MQTT Inbox / Neighbor Intro + UDP punch, then fallback to Relay! */
                     bool both_sym = (node->direct.nat_type == NAT_SYMMETRIC && pc->peer_nat == NAT_SYMMETRIC);
                     /* IPv4 NAT classification says nothing about IPv6. Even with no IPv6
@@ -2777,6 +2855,7 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
                         if (pc->direct_fail_count >= 2 || pc->last_rdv_inbox_ms)
                             schedule_recovery(node, pc, now_ms);
                         pc->last_rdv_inbox_ms = now_ms;
+                        if (start_alternate(node, pc, now_ms)) continue;
                         if (node->rdv_started) {
                             cJSON *cobj = NULL;
                             char *mc = orb_direct_build_cands_json(&node->direct);

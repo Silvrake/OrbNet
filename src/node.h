@@ -148,10 +148,12 @@ typedef struct {
 
     /* Subsystems */
     orb_direct_t       direct;
-    /* One bounded IPv4 path, scoped to an authenticated peer session. */
+    /* One bounded IPv4 path, scoped to one full member. */
     struct {
         orb_direct_t transport;
-        bool open, verified;
+        bool open, verified, cold;
+        orb_noise_hs_t hs;       /* isolated from ordinary and relay attempts */
+        orb_session_t pending;   /* no application traffic until challenge succeeds */
         uint8_t owner[32], challenge[8];
         uint32_t local_idx;
         struct sockaddr_in target;
