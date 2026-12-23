@@ -54,7 +54,7 @@ function linkBadge(m) {
     case 'relayed':
       return (
         <span className="pill pill-amber">
-          {uiText("经")} {m.relay_via_name || uiText('中转节点')} {uiText("中转 (E2EE)")}
+          {uiText("经")} {m.relay_path?.join(' → ') || m.relay_via_name || uiText('中转节点')} {uiText("中转 (E2EE)")}
         </span>
       );
     default:

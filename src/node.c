@@ -1248,25 +1248,6 @@ static bool relay_link(const orb_member_info_t *rm, const orb_peer_conn_t *rpc,
     return false;
 }
 
-static uint32_t pick_best_relay_for(orb_node_t *node, const orb_peer_conn_t *target) {
-    uint32_t best_id4 = 0;
-    uint64_t best_score = UINT64_MAX, now = orb_now_ms();
-    for (size_t i = 0; i < node->state.member_count; i++) {
-        const orb_member_info_t *rm = &node->state.members[i];
-        if (!rm->relay_on || rm->revoked || rm->node_id4 == node->my_id4 ||
-            rm->node_id4 == target->node_id4) continue;
-        orb_peer_conn_t *rpc = find_peer_by_id4(node, rm->node_id4);
-        uint32_t rtt;
-        if (!relay_link(rm, rpc, target, now, &rtt)) continue;
-        uint64_t score = (uint64_t)rpc->topo.active_pairs * 10 + rtt + (rpc->rtt_ms ? rpc->rtt_ms : 15);
-        if (score < best_score) {
-            best_score = score;
-            best_id4 = rm->node_id4;
-        }
-    }
-    return best_id4 ? best_id4 : tcp_route(node, target);
-}
-
 static bool send_active(orb_node_t *node, const orb_peer_conn_t *pc, const uint8_t *buf,
                         size_t len, const char *trace) {
     if (pc->direct6.sin6_port) return orb_direct_send6(&node->direct, buf, len, &pc->direct6);
@@ -1274,6 +1255,14 @@ static bool send_active(orb_node_t *node, const orb_peer_conn_t *pc, const uint8
         pc->sess.local_idx == node->alternate.local_idx ? &node->alternate.transport : &node->direct;
     return orb_direct_sendto_traced(transport, buf, len, &pc->direct_addr, trace);
 }
+
+typedef struct {
+    struct sockaddr_in v4;
+    struct sockaddr_in6 v6;
+    bool alternate;
+} packet_source_t;
+
+#include "multihop.inc"
 
 static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
                               const uint8_t *wire_pkt, size_t wire_len,
@@ -1293,17 +1282,11 @@ static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
 
     if (stream_send(node,pc,wire_pkt,wire_len)) return true;
     /* Fall back to End-to-End Encrypted Relay via R (Section 11) */
-    if (pc->relay_via_id4 == 0) {
-        pc->relay_via_id4 = pick_best_relay_for(node, pc);
-    }
+    pc->relay_via_id4 = pick_best_relay_for(node, pc);
+    if (pc->path.count>1) return send_route(node,pc,wire_pkt,wire_len);
     if (pc->relay_via_id4 != 0) {
         orb_peer_conn_t *rpc = find_peer_by_id4(node, pc->relay_via_id4);
         uint32_t rtt;
-        if (!rpc || !relay_link(orb_state_find_member(&node->state, rpc->node_pk),
-                                rpc, pc, orb_now_ms(), &rtt)) {
-            pc->relay_via_id4 = pick_best_relay_for(node, pc);
-            rpc = pc->relay_via_id4 ? find_peer_by_id4(node, pc->relay_via_id4) : NULL;
-        }
         if (pc->relay_via_id4 && pc->relay_via_id4 == tcp_route(node, pc) &&
             (!rpc || !relay_link(orb_state_find_member(&node->state, rpc->node_pk),
                                 rpc, pc, orb_now_ms(), &rtt)))
@@ -1320,8 +1303,11 @@ static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
                                     wire_pkt[0], punch_peer_vip(node, pc), punch_peer_vip(node, rpc),
                                     node->my_id4, pc->node_id4);
                 if (send_active(node, rpc, rbuf, (size_t)rlen, trace ? operation : NULL)) return true;
+                pc->tx_bytes -= wire_len;
                 rpc->relay_retry_ms = orb_now_ms() + 10000;
                 pc->relay_via_id4 = pick_best_relay_for(node, pc);
+                if (pc->path.count>1) return send_route(node,pc,wire_pkt,wire_len);
+                pc->tx_bytes += wire_len;
                 rpc = pc->relay_via_id4 ? find_peer_by_id4(node, pc->relay_via_id4) : NULL;
                 if (pc->relay_via_id4 && pc->relay_via_id4 == tcp_route(node, pc))
                     return tcp_queue_relay(node, rbuf, (size_t)rlen);
@@ -2080,7 +2066,8 @@ static void handle_decrypted_inner(orb_node_t *node, orb_peer_conn_t *pc,
                 record_peer_candidates(node, pc, root, js, false, "topology", 0);
                 const cJSON *ap = cJSON_GetObjectItemCaseSensitive(root, "pairs");
                 const cJSON *lks = cJSON_GetObjectItemCaseSensitive(root, "links");
-                pc->topo.active_pairs = cJSON_IsNumber(ap) ? (uint32_t)ap->valuedouble : 0;
+                pc->route_v1 = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root,"route1"));
+                pc->topo.active_pairs = cJSON_IsNumber(ap) && ap->valuedouble>=0 && ap->valuedouble<=64 ? (uint32_t)ap->valuedouble : 0;
                 pc->topo.link_count = 0;
                 pc->topo.updated_ms = now;
                 if (cJSON_IsArray(lks)) {
@@ -2089,9 +2076,9 @@ static void handle_decrypted_inner(orb_node_t *node, orb_peer_conn_t *pc,
                         if (pc->topo.link_count >= 32) break;
                         const cJSON *id = cJSON_GetObjectItemCaseSensitive(it, "id");
                         const cJSON *rt = cJSON_GetObjectItemCaseSensitive(it, "rtt");
-                        if (cJSON_IsNumber(id)) {
+                        if (cJSON_IsNumber(id) && id->valuedouble>=1 && id->valuedouble<=UINT32_MAX && id->valuedouble==(uint32_t)id->valuedouble) {
                             pc->topo.links[pc->topo.link_count].peer_id4 = (uint32_t)id->valuedouble;
-                            pc->topo.links[pc->topo.link_count].rtt_ms = cJSON_IsNumber(rt) ? (uint16_t)rt->valuedouble : 15;
+                            pc->topo.links[pc->topo.link_count].rtt_ms = cJSON_IsNumber(rt) && rt->valuedouble>=1 && rt->valuedouble<=65535 ? (uint16_t)rt->valuedouble : 15;
                             pc->topo.link_count++;
                         }
                     }
@@ -2115,12 +2102,6 @@ static void handle_decrypted_inner(orb_node_t *node, orb_peer_conn_t *pc,
         }
     }
 }
-
-typedef struct {
-    struct sockaddr_in v4;
-    struct sockaddr_in6 v6;
-    bool alternate;
-} packet_source_t;
 
 static bool matches_source(const orb_peer_conn_t *pc, const packet_source_t *src) {
     if (!src->v6.sin6_port)
@@ -2332,6 +2313,7 @@ static void process_bound_packet(orb_node_t *node,
         if (owns_alternate(node, pc)) close_alternate(node);
         pc->unanswered_since_ms = 0;
         pc->sess = new_sess;
+        pc->chain_attempt_ms = 0;
         pc->hs_in_progress = false;
         pc->missed_keepalives = 0;
         memset(pc->last_sent_digest, 0, 32);
@@ -2404,6 +2386,7 @@ static void process_bound_packet(orb_node_t *node,
         if (owns_alternate(node, pc)) close_alternate(node);
         pc->unanswered_since_ms = 0;
         pc->sess = new_sess;
+        pc->chain_attempt_ms = 0;
         pc->hs_in_progress = false;
         pc->missed_keepalives = 0;
         memset(pc->last_sent_digest, 0, 32);
@@ -2419,7 +2402,7 @@ static void process_bound_packet(orb_node_t *node,
         }
         pc->direct_fail_count = 0;
         orb_log("INFO", "Session with %.12s... established (%s)", pc->node_pk_hex,
-                direct_from ? "direct" : bound_key ? "TCP direct" : "relayed");
+                direct_from ? "direct" : relay_via_id4 ? "relayed" : "TCP direct");
 
         if (node->rdv_started) orb_rdv_watch_peer(&node->rdv, pc->node_pk, false);
         if (node->caps_pending_sync) node->last_caps_req_ms = 0;
@@ -2500,6 +2483,10 @@ static void process_bound_packet(orb_node_t *node,
             pc->relay_via_id4 = relay_via_id4;
         }
 
+        if (inner_type == PKT_INNER_ROUTE) {
+            if (direct_from) receive_route(node,pc,plain,(size_t)plen);
+            return;
+        }
         handle_decrypted_inner(node, pc, inner_type, plain, (size_t)plen);
     }
 }
@@ -2868,8 +2855,13 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
                     bool silent = pc->unanswered_since_ms && now_ms > pc->unanswered_since_ms &&
                                   now_ms - pc->unanswered_since_ms >= 30000;
                     if (silent && pc->unanswered_via && pc->unanswered_via == pc->relay_via_id4) {
-                        pc->silent_relay = pc->unanswered_via;
-                        pc->silent_relay_until_ms = now_ms + 30000;
+                        if (pc->path.count>1 && pc->path.via[0]==pc->unanswered_via) {
+                            pc->failed_path=pc->path;
+                            pc->failed_until_ms=now_ms+30000;
+                        } else {
+                            pc->silent_relay = pc->unanswered_via;
+                            pc->silent_relay_until_ms = now_ms + 30000;
+                        }
                         pc->unanswered_since_ms = 0;
                         pc->relay_via_id4 = pick_best_relay_for(node, pc);
                         pc->next_direct_retry_ms = now_ms;
@@ -2995,21 +2987,36 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
             node->last_topo_bcast_ms = now_ms;
 
             cJSON *topo = cJSON_CreateObject();
+            cJSON_AddBoolToObject(topo,"route1",node->local_relay_on && node->relay_engine.enabled);
             cJSON_AddNumberToObject(topo, "pairs", (double)orb_relay_active_pairs(&node->relay_engine, now_ms));
             cJSON *lks = cJSON_CreateArray();
             for (size_t i = 0; i < node->peer_count; i++) {
                 orb_peer_conn_t *pc = &node->peers[i];
-                if (pc->in_use && pc->sess.established && !pc->direct_verified && pc->relay_via_id4)
+                if (pc->in_use && pc->sess.established && !pc->direct_verified &&
+                    (pc->relay_via_id4 || (pc->failed_until_ms && pick_best_relay_for(node,pc))))
                     orb_node_ping_peer(node, pc->node_pk);
                 if (pc->in_use && pc->sess.established && pc->direct_verified) {
+                    orb_node_ping_peer(node, pc->node_pk);
+                    if (cJSON_GetArraySize(lks)>=32 || !neighbor(node,pc)) continue;
                     cJSON *lk = cJSON_CreateObject();
                     cJSON_AddNumberToObject(lk, "id", pc->node_id4);
                     cJSON_AddNumberToObject(lk, "rtt", pc->rtt_ms > 0 ? pc->rtt_ms : 5);
                     cJSON_AddItemToArray(lks, lk);
-                    orb_node_ping_peer(node, pc->node_pk);
                 }
             }
             cJSON_AddItemToObject(topo, "links", lks);
+            /* Exchange adjacency only across existing authenticated indirect sessions. */
+            if (node->local_relay_on && node->relay_engine.enabled) {
+                char *links=cJSON_PrintUnformatted(topo);
+                if (links) {
+                    for (size_t i=0;i<node->peer_count;i++) {
+                        orb_peer_conn_t *pc=&node->peers[i];
+                        if (pc->in_use && pc->sess.established && !pc->direct_verified && pc->relay_via_id4)
+                            node_send_inner_to_peer(node,pc,PKT_INNER_TOPOLOGY,(const uint8_t *)links,strlen(links));
+                    }
+                    free(links);
+                }
+            }
             char *mc = orb_direct_build_cands_json(&node->direct);
             if (mc) {
                 cJSON *report = cJSON_Parse(mc);

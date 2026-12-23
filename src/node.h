@@ -13,6 +13,8 @@
 #include "relay.h"
 #include "tun_win.h"
 
+typedef struct { uint32_t via[3]; unsigned count; } orb_path_t;
+
 typedef struct {
     bool               in_use;
     uint8_t            node_pk[32];
@@ -83,6 +85,10 @@ typedef struct {
     /* Sync & topology state */
     uint8_t            last_sent_digest[32];
     orb_peer_topo_t    topo;
+    bool               route_v1;
+    orb_path_t         path, pending, failed_path;
+    uint64_t           failed_until_ms, chain_attempt_ms;
+    uint64_t           route_scan_ms, better_since_ms;
     uint64_t           relay_retry_ms;
 
     /* Simulated NAT block mask for automated multi-node testing (blocks direct UDP from/to this peer) */
@@ -166,6 +172,7 @@ typedef struct {
     bool tcp_env;
     const char *tcp_error;
     orb_relay_engine_t relay_engine;
+    struct { uint64_t tag, at_ms; } route_seen[256];
     orb_rdv_t          rdv;
     bool               rdv_started;
     orb_tun_t         *tun;
@@ -214,6 +221,7 @@ void orb_node_stop(orb_node_t *node);
 
 /* Run one non-blocking event-loop iteration */
 void orb_node_invalidate_mapping(orb_node_t *node);
+cJSON *orb_node_relay_path(const orb_node_t *, const orb_peer_conn_t *);
 const char *orb_tcp_path(const orb_node_t *, const orb_peer_conn_t *);
 cJSON *orb_node_tcp_status(const orb_node_t *node);
 const char *orb_node_set_tcp(orb_node_t *node, const cJSON *request);

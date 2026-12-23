@@ -66,6 +66,7 @@ typedef int orb_sock_t;
 #define PKT_INNER_JOIN          0x06
 #define PKT_INNER_PING          0x07
 #define PKT_INNER_PONG          0x08
+#define PKT_INNER_ROUTE         0x0a  /* authenticated UDP hop carrying an E2E packet */
 #define PKT_INNER_CAPS_REQ      0x09  /* member -> admin: desired relay/gateway caps (awaiting signed cert) */
 
 /* NAT types */

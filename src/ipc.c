@@ -404,6 +404,7 @@ static cJSON *build_peers_json(orb_node_t *node) {
                 if (rm) via_name = rm->name;
             }
             cJSON_AddStringToObject(jm, "relay_via_name", via_name);
+            if (lm == LINK_RELAYED) cJSON_AddItemToObject(jm,"relay_path",orb_node_relay_path(node,pc));
             cJSON_AddNumberToObject(jm, "tx_bytes", pc ? (double)pc->tx_bytes : 0);
             cJSON_AddNumberToObject(jm, "rx_bytes", pc ? (double)pc->rx_bytes : 0);
         }
