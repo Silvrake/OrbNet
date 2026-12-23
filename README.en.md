@@ -66,6 +66,10 @@ In current Windows and macOS source builds, open **Experiments → Alternate por
 
 After a successful UDP send, 30 seconds without authenticated traffic from that peer on the same path triggers route selection. Idle time alone does not start this timer. A silent relay is skipped for 30 seconds for that destination only.
 
+On Android, connect and open **Mesh → Experiments → Alternate port · IPv4 UDP**. The switch defaults to off and is saved locally. The default in-app mode needs no VPN permission. In whole-device VPN mode, each new or replacement alternate socket must pass `VpnService.protect` before its first STUN request. Failure closes that socket and preserves existing connections and relays. Alternate probes pause while the Clash UDP trial owns the transport. A network change discards stale mappings and restarts discovery.
+
+On macOS the unprivileged daemon opens the socket and checks existing route exclusions. A confirmed change of primary interface, network service or gateway restarts discovery. The experiment adds no helper privileges or routes.
+
 With the experiment enabled, two full members can try an alternate port after repeated direct failures while the primary mapping is stable. The target must be the last authenticated IPv4 endpoint or a public candidate received within 60 seconds through the encrypted inbox or a verified introduction. The alternate socket runs its own STUN exchange and advertises its mapping to the target. Any working relay stays available during verification. Other peers keep their original ports.
 
 After a restart or session expiry, peers without a common relay can reconnect through the alternate port. They complete the existing Noise IK handshake on that socket and use the new keys for a random challenge. Application traffic starts only after a matching encrypted PONG. An existing session can proceed directly to the challenge. Membership, revocation and access controls apply in both cases. Pending members and peers without a trusted candidate cannot trigger a trial.

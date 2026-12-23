@@ -11,6 +11,18 @@ _Thread_local bool orb_trial_active;
 static _Thread_local JNIEnv *env;
 static _Thread_local jobject service;
 struct orb_tun_s { int fd; };
+static _Thread_local jmethodID protect_alternate;
+static _Thread_local bool alternate_error;
+
+bool orb_android_protect_alternate(int fd) {
+    if (!env || !service || !protect_alternate) return false;
+    jboolean ok = (*env)->CallBooleanMethod(env, service, protect_alternate, (jint)fd);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return false;
+    }
+    return ok == JNI_TRUE;
+}
 
 orb_tun_t *orb_tun_open(const char *name, const char *vip, uint8_t prefix,
         uint16_t mtu, bool disabled, char *msg, size_t cap) {
@@ -93,6 +105,9 @@ static void report(JNIEnv *e, jobject self, jmethodID update, orb_node_t *n) {
         }
         meshRoutes(data, len);
     }
+    cJSON_AddNumberToObject(o, "alternate", !n->alternate_enabled ? 0 :
+                            n->alternate.verified ? 3 : n->alternate.open ? 2 : 1);
+    cJSON_AddBoolToObject(o, "alternateError", alternate_error);
     cJSON_AddStringToObject(o, "vip", n->active_vip);
     cJSON_AddBoolToObject(o, "tun", orb_tun_is_active(n->tun));
     int brokers=0;
@@ -161,20 +176,31 @@ JNIEXPORT jint JNICALL Java_net_orbnet_mobile_Mesh_runNode(JNIEnv *e, jobject se
     uint64_t resume_after=0;
     extern void orb_android_reconnect(orb_node_t *, uint64_t);
     jfieldID epoch=(*e)->GetFieldID(e,cls,"networkEpoch","I");
+    protect_alternate=(*e)->GetMethodID(e,cls,"protectAlternate","(I)Z");
+    jmethodID take=(*e)->GetMethodID(e,cls,"takeAlternate","()I");
+    alternate_error=false;
     jint applied=0, observed=0;
     jfieldID trial = (*e)->GetStaticFieldID(e,cls,"trial","Z");
     uint64_t trial_end = 0, try_next = 0;
     uint64_t due=0, next=0, finished_stun=0, next_stats=0;
     while (!(*e)->GetStaticBooleanField(e,cls,stop)) {
         uint64_t now = orb_now_ms();
+        // Only this worker changes the node, including persisted switch state.
+        jint request=(*e)->CallIntMethod(e,self,take);
+        if (request >= 0) {
+            alternate_error=!orb_node_set_alternate(n,request != 0);
+            next=0;
+        }
+        jint network=(*e)->GetIntField(e,self,epoch);
+        if(observed!=network){
+            observed=network;
+            due=now+500;
+            (*e)->SetStaticBooleanField(e,cls,trial,JNI_FALSE);
+            orb_node_invalidate_mapping(n);
+            next=0;
+        }
         if(now>=next){
-            jint generation=(*e)->GetIntField(e,self,epoch);
-            if(observed!=generation){
-                observed=generation;
-                due=now+500;
-                (*e)->SetStaticBooleanField(e,cls,trial,JNI_FALSE);
-            }
-            bool enabled=(*e)->GetStaticBooleanField(e,cls,trial);
+            bool enabled=applied == observed && (*e)->GetStaticBooleanField(e,cls,trial);
             if (enabled && !trial_end && n->direct.last_stun_ms) {
                 unsigned servers[8]={0};
                 for(int i=0;i<4;i++){
@@ -208,7 +234,7 @@ JNIEXPORT jint JNICALL Java_net_orbnet_mobile_Mesh_runNode(JNIEnv *e, jobject se
                 trialStop();
                 orb_trial_active=false;
                 trial_end=try_next=0;
-                if (try_restore) orb_android_reconnect(n,now);
+                if (try_restore && applied == observed) orb_android_reconnect(n,now);
                 __android_log_print(ANDROID_LOG_INFO,"OrbMesh","trial stopped");
             }
         }
@@ -220,6 +246,7 @@ JNIEXPORT jint JNICALL Java_net_orbnet_mobile_Mesh_runNode(JNIEnv *e, jobject se
             due=now+3000;
             __android_log_print(ANDROID_LOG_INFO,"OrbMesh","network refresh %d udp=%d",applied,n->direct.udp_sock!=ORB_INVALID_SOCK);
         }
+        if (observed != applied) { usleep(10000); continue; }
         if (now >= next) {
             jint generation = (*e)->GetStaticIntField(e,cls,resume);
             bool resumed = generation != seen && now >= resume_after;
@@ -263,6 +290,7 @@ cleanup:
     orb_node_stop(n);
 done:
     free(n);
+    protect_alternate = NULL;
     env = NULL;
     service = NULL;
     return rc;

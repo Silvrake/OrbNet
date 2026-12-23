@@ -3,6 +3,7 @@
 #include "../android/nat.h"
 #include "libmesh.h"
 extern _Thread_local bool orb_trial_active;
+extern bool orb_android_protect_alternate(int fd);
 #endif
 #ifndef _WIN32
 #include <ifaddrs.h>
@@ -115,7 +116,7 @@ static bool open_ipv4(orb_direct_t *d, uint16_t port, bool loopback_only_test) {
     DWORD bytes_ret = 0;
     WSAIoctl(s, SIO_UDP_CONNRESET, &new_behavior, sizeof(new_behavior), NULL, 0, &bytes_ret, NULL, NULL);
 #else
-    if (fcntl(s, F_SETFL, O_NONBLOCK) < 0) {
+    if (fcntl(s, F_SETFD, FD_CLOEXEC) < 0 || fcntl(s, F_SETFL, O_NONBLOCK) < 0) {
         close(s);
         return false;
     }
@@ -303,15 +304,24 @@ static bool send_binding(orb_direct_t *d, const struct sockaddr_in *server, size
  * destination, never the main socket's transaction or mapped endpoint. */
 bool orb_direct_open_alternate(orb_direct_t *d, const struct sockaddr_in *server,
                                bool loopback, uint64_t now) {
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__APPLE__) || defined(__ANDROID__)
     if (!server || server->sin_family != AF_INET || !server->sin_port ||
         (loopback && server->sin_addr.s_addr != htonl(INADDR_LOOPBACK))) return false;
+#ifdef __ANDROID__
+    if (orb_trial_active) return false;
+#endif
     if (!open_ipv4(d, 0, loopback)) return false;
+#ifdef __ANDROID__
+    // No STUN or peer packet may precede VPN exclusion, even on a retry.
+    if (!orb_android_protect_alternate(d->udp_sock)) {
+        orb_direct_close(d);
+        return false;
+    }
+#endif
     d->last_stun_ms = now;
     if (send_binding(d, server, 0, now)) return true;
     orb_direct_close(d);
 #else
-    /* Android VPN protection and trialSend/trialRecv are tied to the main transport. */
     (void)d; (void)server; (void)loopback; (void)now;
 #endif
     return false;

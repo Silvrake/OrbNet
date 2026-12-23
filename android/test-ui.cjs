@@ -19,7 +19,18 @@ const asset = name => fs.readFileSync(__dirname+"/assets/"+name,"utf8");
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),360);
    assert.equal(await page.evaluate(()=>document.body.innerText.includes("undefined")),false);
   }
-  await click("tab3");await click("vpn");await click("close");
+  await click("tab3");
+  assert.equal(await page.locator('[data-a="alternate"]').count(),0);
+  for (const vpn of [false,true]) {
+   for (const alternate of [0,2,3]) {
+    await page.evaluate(({vpn,alternate})=>receive("sync",{...s,running:true,vpn,alternate}),{vpn,alternate});
+    await click("alternate");
+    assert.deepEqual(await page.evaluate(()=>calls.pop()),["alternate",alternate?"off":"on"]);
+    assert.equal(await page.locator('[data-a="trial"]').count(),vpn?0:1);
+   }
+  }
+  await page.evaluate(()=>receive("sync",{...s,running:false,vpn:false,alternate:0}));
+  await click("vpn");await click("close");
   assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c[0]!=="page")),[]);
   await click("vpn");await click("whole");
   await click("tab2");await click("ftp");await click("close");

@@ -37,6 +37,7 @@ public final class Main extends Activity {
             if (ready) {
                 try {
                     String json = new JSONObject().put("state",Mesh.state).put("running",Mesh.running).put("trial",Mesh.trial)
+                            .put("alternate",Mesh.alternateState).put("alternateError",Mesh.alternateError)
                         .put("vpn",getPreferences(0).getBoolean("vpn",false))
                         .put("rows",new JSONArray(Mesh.rows)).put("proxy",Routes.current)
                         .put("known",new File(getNoBackupFilesDir(),"state.json").isFile()&&!Mesh.needsInvite)
@@ -709,6 +710,9 @@ public final class Main extends Activity {
                     });
                 }catch(Exception ex){note(AppLanguage.text("请先连接 FTP 目录"));}
             });break;
+        case "alternate":
+            if ("on".equals(value) || "off".equals(value)) Mesh.setAlternate("on".equals(value));
+            break;
         case "trial":
             if(Mesh.running && !Mesh.whole && !Routes.busy) Mesh.trial=!Mesh.trial;
             break;

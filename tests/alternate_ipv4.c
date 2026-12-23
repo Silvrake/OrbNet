@@ -290,6 +290,15 @@ static void scenario(bool success, bool disable, bool isolated) {
     }
     check_sibling(n, &sibling, &remote[1]);
     if (disable) {
+        if (isolated) {
+            orb_node_invalidate_mapping(n);
+            assert(!n->alternate.open && !n->direct.has_public_addr && !n->observed_mapping.sin_port);
+            assert(!n->direct.public_addr.sin_port && !n->direct.last_stun_ms);
+            for (int i = 0; i < 4; i++)
+                assert(!n->direct.stun_got[i] && !n->direct.stun_reqs[i].pending &&
+                       !n->direct.stun_mapped[i].sin_port);
+            check_sibling(n, &sibling, &remote[1]);
+        }
         assert(orb_node_set_alternate(n, false));
         assert(!n->alternate.open && !a->direct_verified && a->sess.established);
         assert(orb_node_ping_peer(n, a->node_pk) == !isolated);
@@ -365,6 +374,7 @@ int main(void) {
     scenario(true, false, false);
     scenario(false, false, false);
     scenario(true, true, false);
+    scenario(true, true, true);
     WSACleanup();
     puts("PASS alternate IPv4, isolated STUN, sibling traffic and relay fallback");
     return 0;

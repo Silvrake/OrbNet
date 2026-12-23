@@ -207,6 +207,7 @@ bool orb_node_init(orb_node_t *node, const char *data_dir, uint16_t preferred_po
 void orb_node_stop(orb_node_t *node);
 
 /* Run one non-blocking event-loop iteration */
+void orb_node_invalidate_mapping(orb_node_t *node);
 bool orb_node_set_alternate(orb_node_t *node, bool enabled);
 bool orb_node_set_debug(orb_node_t *node, bool enabled, bool persistent);
 void orb_node_selftest_request_intro(orb_node_t *node, orb_peer_conn_t *peer);

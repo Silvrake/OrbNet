@@ -1,6 +1,28 @@
 #include "node.h"
 #include "gateway.h"
 #include "monocypher.h"
+#ifdef __APPLE__
+#include <SystemConfiguration/SystemConfiguration.h>
+
+// A new primary service or gateway can keep the same local IPv4 prefix.
+static uint32_t primary_route_hash(void) {
+    SCDynamicStoreRef store = SCDynamicStoreCreate(NULL, CFSTR("OrbNet"), NULL, NULL);
+    if (!store) return 0;
+    CFPropertyListRef value = SCDynamicStoreCopyValue(store, CFSTR("State:/Network/Global/IPv4"));
+    CFRelease(store);
+    if (!value) return 0;
+    uint32_t hash = 0;
+    if (CFGetTypeID(value) == CFDictionaryGetTypeID()) {
+        CFStringRef keys[] = { CFSTR("PrimaryInterface"), CFSTR("PrimaryService"), CFSTR("Router") };
+        for (size_t i = 0; i < 3; ++i) {
+            const void *item = CFDictionaryGetValue((CFDictionaryRef)value, keys[i]);
+            hash = hash * 16777619u ^ (item ? (uint32_t)CFHash(item) : 0);
+        }
+    }
+    CFRelease(value);
+    return hash;
+}
+#endif
 
 /* Forward declarations */
 static void node_ensure_subsystems(orb_node_t *node);
@@ -1550,7 +1572,7 @@ static bool start_alternate(orb_node_t *node, orb_peer_conn_t *pc, uint64_t now)
         return false;
     const struct sockaddr_in *target = alternate_target(node, pc, now), *server = NULL;
     if (!target) return false;
-    for (size_t i = 0; i < 2; i++) {
+    for (size_t i = 0; i < sizeof(node->direct.stun_reqs) / sizeof(node->direct.stun_reqs[0]); i++) {
         const orb_stun_req_t *r = &node->direct.stun_reqs[i];
         if (node->direct.stun_got[i] && now >= r->sent_ms && now - r->sent_ms <= 30000 &&
             can_probe_endpoint(node, &r->server_addr)) { server = &r->server_addr; break; }
@@ -2472,6 +2494,19 @@ static void schedule_recovery(orb_node_t *node, orb_peer_conn_t *pc, uint64_t no
     }
 }
 
+void orb_node_invalidate_mapping(orb_node_t *node) {
+    close_alternate(node);
+    memset(&node->observed_mapping, 0, sizeof(node->observed_mapping));
+    node->mapping_refresh_after_ms = node->recovery_stun_after_ms = 0;
+    node->direct.has_public_addr = false;
+    node->direct.nat_type = NAT_UNKNOWN;
+    memset(&node->direct.public_addr, 0, sizeof(node->direct.public_addr));
+    memset(node->direct.stun_mapped, 0, sizeof(node->direct.stun_mapped));
+    memset(node->direct.stun_got, 0, sizeof(node->direct.stun_got));
+    memset(node->direct.stun_reqs, 0, sizeof(node->direct.stun_reqs));
+    node->direct.last_stun_ms = 0;
+}
+
 /* Detect local NIC/IP changes (Wi-Fi switch, cable unplug, VPN...) and restart path discovery
  * so peers reconnect quickly and the UI reflects the real link state. */
 static void node_check_network_change(orb_node_t *node, uint64_t now_ms, bool force) {
@@ -2487,6 +2522,9 @@ static void node_check_network_change(orb_node_t *node, uint64_t now_ms, bool fo
         for (int i = 0; i < 16; i++)
             fp = (fp ^ node->direct.local6.sin6_addr.s6_addr[i]) * 16777619u;
     }
+#ifdef __APPLE__
+    if (!node->loopback_test_mode) fp ^= primary_route_hash();
+#endif
     if (fp == 0) fp = 1;
     if (!force && node->lan_fingerprint == 0) {
         node->lan_fingerprint = fp;
@@ -2502,7 +2540,7 @@ static void node_check_network_change(orb_node_t *node, uint64_t now_ms, bool fo
     }
     node->lan_fp_pending = 0;
     node->lan_fingerprint = fp;
-    close_alternate(node);
+    orb_node_invalidate_mapping(node);
     node->last_net_change_ms = now_ms;
 #ifdef __ANDROID__
     // Android may keep sockets tied to the previous default network.
@@ -2528,11 +2566,6 @@ static void node_check_network_change(orb_node_t *node, uint64_t now_ms, bool fo
     orb_log("WARN", "Local network changed (LAN: %s); re-probing NAT and reconnecting peers", ips[0] ? ips : "none");
 
     /* Re-probe STUN immediately, republish candidates, drop dead MQTT TCP sessions */
-    node->direct.has_public_addr = false;
-    node->direct.nat_type = NAT_UNKNOWN;
-    memset(node->direct.stun_got, 0, sizeof(node->direct.stun_got));
-    memset(node->direct.stun_reqs, 0, sizeof(node->direct.stun_reqs));
-    node->direct.last_stun_ms = 0;
     node->last_topo_bcast_ms = 0;
     if (node->rdv_started) {
         for (size_t b = 0; b < node->rdv.broker_count; b++) {

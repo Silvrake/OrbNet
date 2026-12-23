@@ -15,6 +15,24 @@ public final class Mesh  {
     static volatile String rows = "[]";
     private final Service owner;
     private volatile int networkEpoch;
+    static volatile int alternateState; // 0 disabled, 1 idle, 2 probing, 3 active
+    static volatile boolean alternateError;
+    private final java.util.concurrent.atomic.AtomicInteger alternateRequest =
+            new java.util.concurrent.atomic.AtomicInteger(-1);
+
+    static void setAlternate(boolean enabled) {
+        Mesh mesh = current;
+        if (mesh != null && running && !stopping)
+            mesh.alternateRequest.set(enabled ? 1 : 0);
+    }
+    private int takeAlternate() { return alternateRequest.getAndSet(-1); }
+
+    private boolean protectAlternate(int fd) {
+        if (current != this || stopping) return false;
+        if (!(owner instanceof VpnService)) return true;
+        try { return ((VpnService) owner).protect(fd); }
+        catch (RuntimeException ex) { return false; }
+    }
     static volatile int resumeEpoch;
     private static volatile Mesh current;
     private android.os.PowerManager.WakeLock wake;
@@ -62,6 +80,9 @@ public final class Mesh  {
         @Override public void onLinkPropertiesChanged(Network net,LinkProperties props){
             if(lost||!net.equals(active))return;
             java.util.Set<String> current=new java.util.HashSet<>();
+            current.add("if:" + props.getInterfaceName());
+            for (RouteInfo route : props.getRoutes())
+                if (route.isDefaultRoute()) current.add("gateway:" + route.getGateway());
             for(LinkAddress link:props.getLinkAddresses()){
                 InetAddress addr=link.getAddress();
                 if(!addr.isLoopbackAddress()&&!addr.isLinkLocalAddress())
@@ -80,7 +101,7 @@ public final class Mesh  {
             Log.i("OrbMesh","default network "+net+" generation "+networkEpoch);
         }
         @Override public void onLost(Network net){
-            if(net.equals(active)){lost=true;Log.i("OrbMesh","lost network "+net);}
+            if(net.equals(active)){lost=true;networkEpoch++;Log.i("OrbMesh","lost network "+net);}
         }
     };
     static volatile boolean whole;
@@ -114,6 +135,8 @@ public final class Mesh  {
     private void update(byte[] data) {
         try {
             JSONObject o = new JSONObject(new String(data, StandardCharsets.UTF_8));
+            alternateState = o.getInt("alternate");
+            alternateError = o.optBoolean("alternateError");
             String ip = o.getString("vip");
             state = ip.isEmpty() ? AppLanguage.text("等待分配虚拟 IP") :
                 (o.getBoolean("tun") ? (whole?AppLanguage.text("整机 VPN   "):AppLanguage.text("应用内   ")) : AppLanguage.text("虚拟网络未建立   ")) + ip;
@@ -171,6 +194,8 @@ public final class Mesh  {
                 releaseWake();
                 rows = "[]";
                 owner.stopSelf();
+                alternateState = 0;
+                alternateError = false;
                 trial = false;
                 running = false;
             }
