@@ -23,7 +23,7 @@ function membersFor(count){
   const rows=members.slice(1)
   if(mobile){
     const asset=n=>fs.readFileSync(path.join(assets,(lang==='en'?'en-':'')+n),'utf8')
-    await p.evaluate(()=>{window.Orb={action(){}}})
+    await p.evaluate(()=>{window.Orb={deviceList:()=>window.listFlag,action(k,v){if(k==='deviceList')window.listFlag=v==='list'}}})
     await p.setContent(asset('index.html').replace('<script src="app.js"></script>',()=>'<script>'+asset('app.js')+'</script>'))
     await p.evaluate(rows=>receive('sync',{...s,running:true,state:"Loopback",rows}),rows)
     await p.click('[data-a=tab3]')
@@ -38,6 +38,9 @@ function membersFor(count){
   assert.equal(await edges.count(),2)
   const shot=async state=>{if(out){await p.waitForTimeout(180);await p.screenshot({path:path.join(out,(mobile?'android':'desktop')+'-'+lang+'-'+state+'.png')})}}
   await shot('default')
+  assert.equal(await p.locator('.device-list,[data-a=peer0]').count(),0)
+  await p.click('[data-zoom]')
+  await p.click('[data-zoom]')
   for(const edge of await edges.all()){
     const point=await edge.locator('path').first().evaluate(e=>{let q=e.getPointAtLength(e.getTotalLength()/2).matrixTransform(e.getScreenCTM());return [q.x,q.y]})
     if(mobile)await p.touchscreen.tap(...point)
@@ -49,7 +52,7 @@ function membersFor(count){
   if(mobile){
     await p.evaluate(rows=>receive('sync',{...s,rows}),rows)
     assert(await p.evaluate(()=>clearTopology()))
-    await p.click('[data-a=topoList]');assert(await p.isVisible('[data-a=peer0]'));await p.click('[data-a=topoGraph]')
+    await p.click('[data-a=topoList]');assert(await p.isVisible('[data-a=peer0]'));
   }else{
     await p.locator('[data-node="'+c+'"] circle').last().click()
     await p.mouse.move(1,1);assert(await p.isVisible('[data-clear]'))
@@ -58,7 +61,41 @@ function membersFor(count){
     await p.locator('.ot-scroll svg').click({position:{x:4,y:4}})
     assert(!await p.isVisible('[data-clear]'))
     await p.locator('.mode-tab').last().click();assert(await p.isVisible('.device-card'))
-    await p.locator('.mode-tab').first().click()
+  }
+  async function checkList(){
+    assert.equal(await p.locator('.ot,.ot-bar,.ot-scroll,.ot-detail,#meshTopology').count(),0)
+    assert(await p.isVisible(mobile?'[data-a=peer0]':'.device-card'))
+  }
+  await checkList()
+  await shot('list')
+  await p.setViewportSize({width:mobile?340:740,height:800})
+  if(mobile){
+    await p.evaluate(rows=>receive('sync',{...s,rows}),rows)
+    await checkList()
+    const saved=await p.evaluate(()=>window.listFlag)
+    await p.goto('about:blank')
+    await p.evaluate(saved=>{window.Orb={deviceList:()=>saved,action(){}}},saved)
+    const alt=n=>fs.readFileSync(path.join(assets,(lang==='zh'?'en-':'')+n),'utf8')
+    await p.setContent(alt('index.html').replace('<script src="app.js"></script>',()=>'<script>'+alt('app.js')+'</script>'))
+    await p.evaluate(rows=>receive('sync',{...s,running:true,state:'Loopback',rows}),rows)
+    await p.click('[data-a=tab3]')
+  } else {
+    await p.waitForTimeout(1800)
+    await checkList()
+    await p.goto('http://127.0.0.1:41650/index.html?lang='+(lang==='zh'?'en':'zh'))
+    await p.locator('.nav-item').nth(1).click()
+  }
+  await checkList()
+  for(let i=0;i<2;i++){
+    await p.locator(mobile?'[data-a=topoGraph]':'.mode-tab').first().click()
+    await p.waitForSelector('.ot')
+    assert.equal(await p.locator('.device-list,[data-a=peer0]').count(),0)
+    if(!i){
+      await p.locator(mobile?'[data-a=topoList]':'.mode-tab').last().click()
+      await checkList()
+    }
+  }
+  if(!mobile){
     await p.setViewportSize({width:740,height:800});await p.waitForTimeout(200);await shot('narrow')
   }
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
@@ -89,6 +126,23 @@ function membersFor(count){
   assert.equal(await p.locator('[data-node].bright').count(),3)
   await p.evaluate(m=>window.OrbTopology(document.body.firstChild,m.slice(0,2),m[0].node_id4),members)
   assert(!await p.isVisible('[data-clear]'))
+  for(const count of [0,1,2,5,12,28]){
+    const result=await p.evaluate(count=>{
+      const h=document.body.firstChild
+      const rows=Array.from({length:count},(_,i)=>({node_id4:i+2,name:'Device '+i,route:{kind:'direct',state:'active',complete:true,nodes:[{id:1},{id:i+2}],rtt_ms:[1,1,80,999999,null][i%5]}}))
+      window.OrbTopology(h,rows,1)
+      const svg=h.querySelector('svg'),box=svg.getBoundingClientRect()
+      return [...h.querySelectorAll('[data-node]')].map(n=>{
+        const c=n.querySelector('circle').getBoundingClientRect()
+        const b=n.getBoundingClientRect()
+        return {r:Math.hypot(c.left+c.width/2-box.left-box.width/2,c.top+c.height/2-box.top-box.height/2),
+          inside:b.left>=box.left-1&&b.right<=box.right+1&&b.top>=box.top-1&&b.bottom<=box.bottom+1}
+      })
+    },count)
+    assert.equal(result.length,count+1)
+    assert(result[0].r<.1 && result.every(x=>x.inside))
+    if(count>=5)assert(Math.abs(result[1].r-result[2].r)<.1 && result[2].r<result[3].r && result[3].r<result[4].r)
+  }
   assert.deepEqual(errors,[])
   console.log('PASS',lang,mobile?'Android':'desktop')
   await p.close()

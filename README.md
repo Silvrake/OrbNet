@@ -4,7 +4,7 @@
 
 OrbNet 通过加密的对等连接让不同网络中的设备互访。Windows、macOS 和 Android 共用组网核心。即使底层连接切换到 IPv6，应用仍可使用原来的虚拟 IPv4 地址。
 
-**版本选择**　已发布版本仍为桌面 2.1.0 和 Android 0.9.22 alpha。本次源码版本为桌面 **2.2.1 Test**、Android **0.9.25-alpha**（versionCode 56）。Windows 本地构建保留 Test-local 后缀。
+**版本选择**　已发布版本仍为桌面 2.1.0 和 Android 0.9.22 alpha。本次源码版本为桌面 **2.2.2 Test**、Android **0.9.26-alpha**（versionCode 57）。Windows 本地构建保留 Test-local 后缀。
 
 [参与贡献](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [GPL-3.0-only](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码包范围](SOURCE_SNAPSHOT.md)
 
@@ -16,7 +16,7 @@ OrbNet 通过加密的对等连接让不同网络中的设备互访。Windows、
 
 | 目标 | 命令 | 源码 ZIP 解压后的输出 |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.1-Test-local-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.2-Test-local-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -55,7 +55,7 @@ Mac 从用户目录的调试版升级时，先在菜单栏退出旧实例，确�
 
 ## Windows 测试版
 
-**2.2.1 Test** 新增桌面和 Android 设备拓扑，包含 UDP 恢复、可选 TCP 直连和中转实验、自动 UDP 多跳中转。Windows 测试包 `OrbNet-Setup-2.2.1-Test-x64.exe` 未签名，安装前请核对同名 SHA-256 文件。下载站的 `OrbNet-Android-0.9.25-alpha-arm64.apk` 沿用已发布 0.9.22 alpha 的证书。签名不同的本地调试包无法直接覆盖升级，切换前请备份身份和配置。详见[回环测试与限制](tests/MULTIHOP.md)。公网、macOS 原生运行和 Android 真机升级仍待验证。
+**2.2.2 Test** 修复列表视图残留拓扑的问题，并按端到端延迟环绕本机排列设备，包含 UDP 恢复、可选 TCP 直连和中转实验、自动 UDP 多跳中转。Windows 测试包 `OrbNet-Setup-2.2.2-Test-x64.exe` 未签名，安装前请核对同名 SHA-256 文件。下载站的 `OrbNet-Android-0.9.26-alpha-arm64.apk` 沿用已发布 0.9.22 alpha 的证书。签名不同的本地调试包无法直接覆盖升级，切换前请备份身份和配置。详见[回环测试与限制](tests/MULTIHOP.md)。公网、macOS 原生运行和 Android 真机升级仍待验证。
 
 - **同公网 IP 的多个节点**。按认证身份管理会话，按 IP 和端口匹配对端。经认证的 IPv4 漫游只淘汰该节点旧公网端点对应的候选。中转来源必须匹配唯一且已验证的直连中转节点。
 - **公网映射变化**。即使网卡地址没变，STUN 发现公网 IP 或端口变化后也会刷新通告并重新探测。持续失败时按节点退避，恢复间隔从 5 秒逐步增加到 160 秒。多个节点共用额外的 STUN 刷新限额，单个离线节点不会触发主套接字重置。
@@ -154,7 +154,7 @@ Windows 组网页面的 **断开组网（保留 Clash）** 保留成员身份，
 
 **已发布（2.1.0）**　原生组网支持 IPv4/IPv6 UDP 直连、换网后刷新候选与重新握手，以及单节点中转。现有 `INTRO` 只协助交换候选、打洞，不沿介绍链转发业务数据。
 
-**测试中（2.2.1）**　同公网 IP 节点隔离、映射刷新和 Windows 备用端口实验已纳入源码，详见 [Windows 测试版](#windows-测试版)。
+**测试中（2.2.2）**　同公网 IP 节点隔离、映射刷新和 Windows 备用端口实验已纳入源码，详见 [Windows 测试版](#windows-测试版)。
 
 ### 实施顺序
 
@@ -290,7 +290,7 @@ OrbNet 自有代码仅采用 [GNU GPL 第 3 版](LICENSE)（SPDX-License-Identif
 
 ## 组网设备拓扑
 
-桌面「组网设备」和 Android「组网」可切换拓扑图与列表。绿色实线表示直连，橙色虚线表示整条中转路径。例如 A 直连 B、经 B 到 C 时，A 到 B 同时出现实线和虚线，B 到 C 延续虚线。并行线路按目标区分，密集共享段可点选目标。
+桌面「组网设备」和 Android「组网」可切换拓扑图与列表，切换语言后保留选择。本机居中，延迟越高，设备离中心越远。未测得延迟的设备显示「—」，离线或路径未确认的设备单独列出。绿色实线表示直连，橙色虚线表示整条中转路径。例如 A 直连 B、经 B 到 C 时，A 到 B 同时出现实线和虚线，B 到 C 延续虚线。并行线路按目标区分，密集共享段可点选目标。
 
 桌面悬停节点或任一路段可查看全程，点击锁定，按 Esc 或点击空白取消。Android 轻触选择，点取消或返回关闭详情。图较大时可在图内滚动。列表保留设备操作。
 

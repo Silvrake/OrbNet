@@ -443,9 +443,13 @@ function tcpSettings(){
   (c.mode==='client'?btn('tcpOff','关闭中转客户端','item'):'')+
   '<p class="muted">两端都须能访问同一中转地址和端口。保存后立即生效，关闭后恢复原有路径。</p>');
 }
-let meshList=false;
+let meshList=!!Orb.deviceList?.();
 const topoLabel=()=>document.documentElement.lang==='en'?'Topology':'\u62d3\u6251\u56fe';
 const listLabel=()=>document.documentElement.lang==='en'?'List':'\u5217\u8868';
+window.addEventListener('resize',()=>{
+ const host=document.getElementById('meshTopology');
+ if(host && window.OrbTopology)window.OrbTopology(host,s.rows,s.rows[0]?.self_id,true)
+})
 function clearTopology(){
  const host=document.getElementById('meshTopology');
  if(!host?.otPin)return false;
@@ -593,14 +597,14 @@ if(a==='openQuery'){
  const q=val('webQuery').trim();if(!q)return document.getElementById('webQuery').focus();
  lastWeb=q;document.getElementById('webQuery').value='';document.getElementById('webQuery').blur();return act('web',q)
 }
-if(a==='topoGraph'||a==='topoList'){meshList=a==='topoList';return render()}
+if(a==='topoGraph'||a==='topoList'){meshList=a==='topoList';act('deviceList',meshList?'list':'graph');return render()}
 if(a.startsWith('tab')){visitFull=false;if(vodSearching&&n!==1)act('vodStop');if(page===2||n===2)act('page',n);page=n;screenView.scrollTop=0;closeSheet();return render()}
 if(a==='settings'){
  const choice=Orb.language?.()||'auto';
  const picker='<label class="spread">切换语言<select onchange="Orb.action(&quot;language&quot;,this.value)">'+
   [['auto','跟随系统'],['zh','&#31616;&#20307;&#20013;&#25991;'],['en','English']].map(([v,label])=>
   '<option value="'+v+'"'+(v===choice?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
- return sheet('设置',picker+vpn()+row('tab3',ico('Orbit'),'OrbNet 组网','设备与连接')+row('tab4',ico('Zap'),'Clash','浏览器代理')+row('cacheInfo',ico('FolderOpen'),'缓存管理','缩略图、网页资源与播放预读')+'<small>OrbNet Android 0.9.25 α</small>');
+ return sheet('设置',picker+vpn()+row('tab3',ico('Orbit'),'OrbNet 组网','设备与连接')+row('tab4',ico('Zap'),'Clash','浏览器代理')+row('cacheInfo',ico('FolderOpen'),'缓存管理','缩略图、网页资源与播放预读')+'<small>OrbNet Android 0.9.26 α</small>');
 }
 if(a==='vpn'){
 if(s.running)return note('请先断开组网再修改范围');

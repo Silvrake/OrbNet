@@ -118,6 +118,7 @@ public final class Main extends Activity {
         pendingCode=null;
     }
     private class Commands {
+        @JavascriptInterface public boolean deviceList(){return getPreferences(0).getBoolean("deviceList",false);}
         @JavascriptInterface public String language(){return AppLanguage.choice();}
         @JavascriptInterface public void action(String type,String value){
             runOnUiThread(()->{
@@ -641,6 +642,7 @@ public final class Main extends Activity {
     }
     private void handle(String type,String value) throws Exception {
         switch(type){
+        case "deviceList":getPreferences(0).edit().putBoolean("deviceList","list".equals(value)).apply();break;
         case "language":AppLanguage.select(this,value);loadInterface();break;
         case "cacheInfo":reportCache("");break;
         case "cacheSet":{

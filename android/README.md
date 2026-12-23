@@ -1,4 +1,4 @@
-# OrbNet Android 0.9.25 alpha（测试版，versionCode 56）
+# OrbNet Android 0.9.26 alpha（测试版，versionCode 57）
 
 下载站测试包沿用已发布 0.9.22 alpha 的签名，包名为 `net.orbnet.mobile`。不同证书签名的本地调试包无法直接覆盖升级。请先备份身份与配置，避免因卸载丢失数据。
 

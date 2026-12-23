@@ -1,4 +1,4 @@
-﻿# Multi-hop loopback validation
+# Multi-hop loopback validation
 
 Base commit `df847af` established the three adjacent direct UDP sessions and the A–C and B–D single-relay sessions. The four-node fixture then printed `A-D session 0, route 0`. The updated implementation establishes A–D and exchanges encrypted virtual IPv4 UDP echo requests and replies in both directions. A separate five-node chain exercises three relays.
 
@@ -32,8 +32,8 @@ The tests use simulated failures and timer adjustments. They do not measure WAN 
 - Both artifacts passed `python tools/check-build.py windows` and `python tools/check-build.py android` respectively. Neither initial artifact was installed, published or deployed.
 
 
-## 2.2.1 Test and Android 0.9.25-alpha
+## 2.2.2 Test and Android 0.9.26-alpha
 
-The download builds use a fresh Windows x64 daemon, Go NAT DLL, desktop shell, web assets and NSIS installer. The installer retains the existing application ID and install directory and is unsigned. The ARM64 APK uses package `net.orbnet.mobile`, versionCode 56 and the 0.9.22 alpha certificate (SHA-256 `76a1bb082854dddf1d18a3c2ea34f15ea218886f38c8ef2b7fcb7de9edd76b1b`). The local development signing script uses a machine-specific key. A local 0.9.23-alpha build with another signer cannot be upgraded in place with the download APK.
+The download builds use a fresh Windows x64 daemon, Go NAT DLL, desktop shell, web assets and NSIS installer. The installer retains the existing application ID and install directory and is unsigned. The ARM64 APK uses package `net.orbnet.mobile`, versionCode 57 and the 0.9.22 alpha certificate (SHA-256 `76a1bb082854dddf1d18a3c2ea34f15ea218886f38c8ef2b7fcb7de9edd76b1b`). The local development signing script uses a machine-specific key. A local 0.9.23-alpha build with another signer cannot be upgraded in place with the download APK.
 
 Validate versions, certificate fingerprints and packaged payloads before distribution. Package inspection does not test a live upgrade. No client should be restarted during these checks. The macOS version resource is updated for the same source tree. A macOS installer requires a reachable native build host.

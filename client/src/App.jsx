@@ -1,7 +1,11 @@
 import './topology.js';
 
 function DeviceTopology({members, children}) {
-  const [list, setList] = useState(false);
+  const [list, setList] = useState(() => localStorage.getItem('orbnet.devices.view') === 'list');
+  const choose = value => {
+    localStorage.setItem('orbnet.devices.view', value ? 'list' : 'graph');
+    setList(value);
+  };
   const ref = useRef(null);
   useEffect(() => {
     const host = ref.current;
@@ -17,10 +21,10 @@ function DeviceTopology({members, children}) {
   const en = document.documentElement.lang === 'en';
   return <>
     <div className="mode-tabs">
-      <button className={'mode-tab '+(!list?'active':'')} onClick={()=>setList(false)}>{en?'Topology':'拓扑图'}</button>
-      <button className={'mode-tab '+(list?'active':'')} onClick={()=>setList(true)}>{en?'List':'列表'}</button>
+      <button className={'mode-tab '+(!list?'active':'')} onClick={()=>choose(false)}>{en?'Topology':'拓扑图'}</button>
+      <button className={'mode-tab '+(list?'active':'')} onClick={()=>choose(true)}>{en?'List':'列表'}</button>
     </div>
-    {list ? children : <div ref={ref} style={{minWidth:0}}/>}
+    {list ? children : <div key="topology" ref={ref} style={{minWidth:0}}/>}
   </>;
 }
 
@@ -758,7 +762,7 @@ export default function App() {
           <img className="brand-orb" src={logo} alt="" />
           <span>OrbNet Desktop</span>
           <span className="pill pill-muted" style={{ fontSize: 10.5, padding: '1px 7px' }}>
-            v{status?.version || '2.2.1'} · {macConsole ? 'macOS' : 'Mesh + Clash'}
+            v{status?.version || '2.2.2'} · {macConsole ? 'macOS' : 'Mesh + Clash'}
           </span>
         </div>
         <div className="titlebar-status">
@@ -1206,7 +1210,7 @@ export default function App() {
               </div>
 
               <DeviceTopology members={daemonOnline && !status?.mesh_paused ? peersData.members : []}>
-              <div className="device-list">
+              <div key="list" className="device-list">
                 {(peersData.members || []).map((m) => (
                   <div className="device-card" key={m.node_pk}>
                     <div className="device-main">
