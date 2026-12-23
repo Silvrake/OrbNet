@@ -209,11 +209,14 @@ static void auto_receive(orb_node_t *n,const uint8_t *key,uint64_t ts,const cJSO
     const cJSON *until=cJSON_GetObjectItemCaseSensitive(j,"mapUntil");
     p->lease_aware=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"mapLease"));
     /* Only defer an existing local backoff, never let a peer initiate or
-     * accelerate a service query. The later retry aligns short leases. */
+     * accelerate a service query. Allow the full local 4 s transaction and
+     * two 16 s backoffs so short-lived mappings can overlap even when
+     * peers are a half-cycle apart. Anchor the cap to the original start
+     * so incoming offers cannot postpone the retry indefinitely. */
     const cJSON *retry=cJSON_GetObjectItemCaseSensitive(j,"mapRetry");
     if (p->lease_aware && p->stun && !p->binding.active && p->binding.retry>now &&
         cJSON_IsNumber(retry) && (retry->valuedouble-offset)>p->binding.retry &&
-        (retry->valuedouble-offset)<=now+16000 && (retry->valuedouble-offset)<=p->binding.started+24000)
+        (retry->valuedouble-offset)<=now+16000 && (retry->valuedouble-offset)<=p->binding.started+36000)
         p->binding.retry=(uint64_t)(retry->valuedouble-offset);
     p->remote_valid=0;
     if (p->stun && map && mp && ts+10000>now && auto_address(n,map,AF_INET) &&
