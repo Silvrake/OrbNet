@@ -61,6 +61,11 @@ int main(void) {
     request(&ipc,node,off,400);
     origin = "http://127.0.0.1:41650";
     request(&ipc,node,"{\"mode\":\"listen\",\"ip\":\"127.0.0.1\",\"port\":45690,\"consent\":true}",400);
+    request(&ipc,node,"{\"automatic\":\"provide\",\"enabled\":true,\"consent\":true}",400);
+    request(&ipc,node,"{\"automatic\":\"direct\",\"enabled\":1}",400);
+    request(&ipc,node,"{\"automatic\":\"direct\",\"enabled\":true}",200);
+    request(&ipc,node,"{\"automatic\":\"relay\",\"enabled\":true}",200);
+    CHECK(node->auto_direct && node->auto_relay && !node->auto_provide);
     node->joined = node->local_relay_on = true;
     node->state.member_count = 1;
     node->state.members[0].relay_on = true;
@@ -71,6 +76,8 @@ int main(void) {
     request(&ipc,node,"{\"mode\":\"listen\",\"ip\":\"127.0.0.1\",\"port\":45690,\"consent\":true}",200);
     CHECK(node->tcp && !strcmp(node->tcp_saved,"listen@127.0.0.1:45690"));
     request(&ipc,node,NULL,200);
+    request(&ipc,node,"{\"automatic\":\"provide\",\"enabled\":true}",400);
+    CHECK(!node->auto_provide);
     node->state.settings.allow_direct=true;
     node->state.member_count=2;
     node->state.members[1].node_pk[0]=1;

@@ -6,6 +6,7 @@ struct tcp_direct {
     int length;
     uint8_t key[32];
     unsigned local, failures;
+    uint64_t stable_after;
     bool listen, simultaneous;
     orb_sock_t listener;
     uint64_t retry, next_hs;
@@ -69,15 +70,17 @@ static bool stream_allowed(const orb_node_t *n,const struct tcp_direct *s) {
             orb_state_find_member(&n->state,n->node_kp.pk),orb_state_find_member(&n->state,s->key));
 }
 
+static struct tcp_direct *auto_stream(const orb_node_t *,const orb_peer_conn_t *);
 const char *orb_tcp_path(const orb_node_t *n,const orb_peer_conn_t *p) {
-    const struct tcp_direct *s=n->stream;
+    const struct tcp_direct *s=auto_stream(n,p);
     if (!s || !p || p->sim_block_direct || p->direct_verified || !p->sess.established || !s->link.confirmed ||
         memcmp(p->node_pk,s->key,32) || !stream_allowed(n,s)) return NULL;
+    if (s->simultaneous) return s->address.ss_family==AF_INET ? "TCP IPv4 (SIM)" : "TCP IPv6 (SIM)";
     return s->address.ss_family==AF_INET ? "TCP IPv4" : "TCP IPv6";
 }
 
 static bool stream_send(orb_node_t *n,orb_peer_conn_t *p,const uint8_t *data,size_t len) {
-    struct tcp_direct *s=n->stream;
+    struct tcp_direct *s=auto_stream(n,p);
     if (!s || !s->link.confirmed || p->sim_block_direct || memcmp(p->node_pk,s->key,32) ||
         !stream_allowed(n,s) || !tcp_record(&s->link,TCP_DATA,data,len)) return false;
     p->relay_via_id4=0;
@@ -126,8 +129,7 @@ bad:
     return false;
 }
 
-static void stream_step(orb_node_t *n,uint64_t now) {
-    struct tcp_direct *s=n->stream;
+static void stream_drive(orb_node_t *n,struct tcp_direct *s,uint64_t now) {
     if (!s) return;
     if (!stream_allowed(n,s)) {
         if (s->listener!=ORB_INVALID_SOCK || s->link.fd!=ORB_INVALID_SOCK) stream_reset(s);
@@ -143,7 +145,7 @@ static void stream_step(orb_node_t *n,uint64_t now) {
         l->responder=s->listen || (s->simultaneous && memcmp(n->node_kp.pk,s->key,32)>0);
     }
     /* Never replace a live session with an unauthenticated duplicate. */
-    if (s->listen && l->confirmed) tcp_close(accept(s->listener,NULL,NULL));
+    if (s->listen && s->listener!=ORB_INVALID_SOCK && l->confirmed) tcp_close(accept(s->listener,NULL,NULL));
     if (!tcp_io(n,l,now)) goto fail;
     if (!l->confirmed) return;
     if (now-l->opened>5000) s->failures=0;
@@ -160,6 +162,10 @@ fail:
     tcp_drop(l);
     s->retry=now+(1000u<<s->failures);
     if (s->failures<5) s->failures++;
+}
+
+static void stream_step(orb_node_t *n,uint64_t now) {
+    stream_drive(n,n->stream,now);
 }
 
 static const char *stream_set(orb_node_t *n,const cJSON *req) {

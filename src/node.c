@@ -636,6 +636,7 @@ static void probe_session_candidates(orb_node_t *node, orb_peer_conn_t *pc, uint
     }
 }
 
+static void auto_receive(orb_node_t *,const uint8_t *,uint64_t,const cJSON *);
 static void on_rdv_inbox(void *user, const uint8_t sender_pk[32],
                          uint64_t sender_ts_ms, const char *json_payload) {
     orb_node_t *node = (orb_node_t *)user;
@@ -644,6 +645,12 @@ static void on_rdv_inbox(void *user, const uint8_t sender_pk[32],
 
     cJSON *j = cJSON_Parse(json_payload);
     if (!j) return;
+
+    if (cJSON_HasObjectItem(j,"tcp2")) {
+        auto_receive(node,sender_pk,sender_ts_ms,j);
+        cJSON_Delete(j);
+        return;
+    }
 
     /* Check if this is an onboarding Join message carrying {ticket, enrollment} (Section 7.2) */
     const cJSON *j_ticket = cJSON_GetObjectItemCaseSensitive(j, "ticket");
@@ -780,6 +787,11 @@ static bool load_node_config(orb_node_t *node) {
     const cJSON *caps  = cJSON_GetObjectItemCaseSensitive(root, "caps");
     const cJSON *rdv   = cJSON_GetObjectItemCaseSensitive(root, "rdv");
     const cJSON *alt = cJSON_GetObjectItemCaseSensitive(root, "experimental_alt_ipv4");
+    node->auto_direct=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root,"autoDirect"));
+    node->auto_relay=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root,"autoRelay"));
+#ifndef __ANDROID__
+    node->auto_provide=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root,"autoProvide"));
+#endif
     const cJSON *stream = cJSON_GetObjectItemCaseSensitive(root,"experimental_direct");
     if (cJSON_IsString(stream) && strlen(stream->valuestring)<sizeof(node->stream_saved))
         strcpy(node->stream_saved,stream->valuestring);
@@ -854,6 +866,9 @@ bool orb_node_save_config(const orb_node_t *node) {
     if (!node) return false;
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "net", node->joined ? node->state.net_root_pk_hex : "");
+    cJSON_AddBoolToObject(root,"autoDirect",node->auto_direct);
+    cJSON_AddBoolToObject(root,"autoRelay",node->auto_relay);
+    cJSON_AddBoolToObject(root,"autoProvide",node->auto_provide);
     if (*node->stream_saved) cJSON_AddStringToObject(root,"experimental_direct",node->stream_saved);
     if (*node->tcp_saved)
         cJSON_AddStringToObject(root,"experimental_tcp",node->tcp_saved);
@@ -1273,7 +1288,7 @@ static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
         pc->tx_bytes += wire_len;
         if (send_active(node, pc, wire_pkt, wire_len, NULL)) return true;
         pc->tx_bytes-=wire_len;
-        if (node->stream && stream_send(node,pc,wire_pkt,wire_len)) {
+        if (stream_send(node,pc,wire_pkt,wire_len)) {
             pc->sent_route_ms = 0;
             pc->direct_verified=false;
             pc->next_direct_retry_ms=orb_now_ms()+3000;
@@ -2536,6 +2551,7 @@ static void process_e2e_packet(orb_node_t *node,const uint8_t *pkt,size_t len,
 #include "tcp_relay.inc"
 
 void orb_node_invalidate_mapping(orb_node_t *node) {
+    auto_clear(node);
     tcp_reset(node);
     stream_reset(node->stream);
     close_alternate(node);
@@ -2763,6 +2779,7 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
     drain_udp(node, now_ms, false);
     stream_step(node,now_ms);
     tcp_step(node, now_ms);
+    auto_step(node,now_ms);
     if (node->mesh_paused) return;
     if (alternate_owner(node, now_ms)) {
         drain_udp(node, now_ms, true);
@@ -3060,6 +3077,7 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
 
 void orb_node_stop(orb_node_t *node) {
     if (!node) return;
+    auto_clear(node);
     tcp_reset(node);
     stream_reset(node->stream);
     free(node->stream);
@@ -3354,6 +3372,7 @@ bool orb_node_set_mesh_paused(orb_node_t *node, bool paused) {
         return false;
     }
     if (paused) {
+        auto_clear(node);
         tcp_reset(node);
         stream_reset(node->stream);
     }
@@ -3391,11 +3410,13 @@ bool orb_node_set_mesh_paused(orb_node_t *node, bool paused) {
 
 void orb_node_leave_network(orb_node_t *node) {
     if (!node) return;
+    auto_clear(node);
     tcp_reset(node);
     stream_reset(node->stream);
     free(node->stream);
     node->stream=NULL;
     node->stream_saved[0]=0;
+    node->auto_direct=node->auto_relay=node->auto_provide=false;
     node->tcp_saved[0] = 0;
     if (!node->tcp_env) {
         free(node->tcp);

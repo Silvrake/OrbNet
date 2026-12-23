@@ -171,6 +171,10 @@ typedef struct {
     } alternate;
     struct tcp_relay *tcp;
     struct tcp_direct *stream;
+    bool auto_direct, auto_relay, auto_provide;
+    struct tcp_auto *automatic;
+    struct tcp_relay *auto_links[4], *auto_server;
+    uint64_t auto_expiry[4];
     char stream_saved[256];
     char tcp_saved[96];
     bool tcp_env;
