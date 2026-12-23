@@ -303,7 +303,7 @@ static bool send_binding(orb_direct_t *d, const struct sockaddr_in *server, size
  * destination, never the main socket's transaction or mapped endpoint. */
 bool orb_direct_open_alternate(orb_direct_t *d, const struct sockaddr_in *server,
                                bool loopback, uint64_t now) {
-#if defined(_WIN32) && !defined(__ANDROID__)
+#if defined(_WIN32) || defined(__APPLE__)
     if (!server || server->sin_family != AF_INET || !server->sin_port ||
         (loopback && server->sin_addr.s_addr != htonl(INADDR_LOOPBACK))) return false;
     if (!open_ipv4(d, 0, loopback)) return false;

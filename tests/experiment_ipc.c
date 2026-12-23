@@ -1,0 +1,64 @@
+/* Windows loopback test. Link against the daemon archive as for overlay_candidates.c. */
+#include "ipc.h"
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "Failure on line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
+
+static void request(orb_ipc_t *ipc, orb_node_t *node, const char *body, int expected) {
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    CHECK(s != INVALID_SOCKET);
+    DWORD timeout = 2500;
+    CHECK(!setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout)));
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(ipc->bound_port)};
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(!connect(s, (struct sockaddr *)&addr, sizeof(addr)));
+    char buf[16384];
+    int size = snprintf(buf, sizeof(buf),
+        "%s HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nContent-Type: application/json\r\nContent-Length: %u\r\n\r\n%s",
+        body ? "POST /api/experiments/alternate-ipv4" : "GET /api/status", ipc->bound_port,
+        body ? (unsigned)strlen(body) : 0, body ? body : "");
+    CHECK(send(s, buf, size, 0) == size);
+    fd_set readable;
+    FD_ZERO(&readable);
+    FD_SET(ipc->listen_sock, &readable);
+    struct timeval limit = {2, 0};
+    CHECK(select(0, &readable, NULL, NULL, &limit) == 1);
+    orb_ipc_step(ipc, node, NULL);
+    int used = 0, got;
+    while ((got = recv(s, buf + used, sizeof(buf) - used - 1, 0)) > 0) used += got;
+    closesocket(s);
+    buf[used] = 0;
+    int code;
+    CHECK(sscanf(buf, "HTTP/1.1 %d", &code) == 1 && code == expected);
+    if (!body) {
+        CHECK(strstr(buf, node->alternate_enabled ? "\"alternate_enabled\":true" : "\"alternate_enabled\":false"));
+        CHECK(strstr(buf, "\"alternate_state\":\"idle\""));
+    }
+}
+
+int main(void) {
+    WSADATA w;
+    CHECK(!WSAStartup(MAKEWORD(2, 2), &w));
+    orb_ipc_t ipc;
+    CHECK(orb_ipc_start(&ipc, 0));
+    orb_node_t *node = calloc(1, sizeof(*node));
+    char temp[MAX_PATH], path[560];
+    CHECK(node && GetTempPathA(sizeof(temp), temp));
+    snprintf(node->data_dir, sizeof(node->data_dir), "%sorbnet-ipc-%lu", temp, GetCurrentProcessId());
+    CHECK(CreateDirectoryA(node->data_dir, NULL));
+    request(&ipc, node, NULL, 200);
+    request(&ipc, node, "{\"enabled\":\"true\"}", 400);
+    CHECK(!node->alternate_enabled);
+    request(&ipc, node, "{\"enabled\":true}", 200);
+    CHECK(node->alternate_enabled);
+    request(&ipc, node, NULL, 200);
+    request(&ipc, node, "{\"enabled\":false}", 200);
+    CHECK(!node->alternate_enabled);
+    snprintf(path, sizeof(path), "%s\\node.json", node->data_dir);
+    CHECK(DeleteFileA(path) && RemoveDirectoryA(node->data_dir));
+    request(&ipc, node, "{\"enabled\":true}", 500);
+    CHECK(!node->alternate_enabled);
+    orb_ipc_stop(&ipc);
+    free(node);
+    WSACleanup();
+    puts("PASS experiment IPC, validation, status and rollback");
+    return 0;
+}

@@ -216,6 +216,11 @@ static cJSON *build_status_json(orb_node_t *node) {
     cJSON *r = cJSON_CreateObject();
     cJSON_AddStringToObject(r, "brand", ORBNET_BRAND);
     cJSON_AddStringToObject(r, "version", ORBNET_VERSION);
+#if defined(_WIN32) || defined(__APPLE__)
+    cJSON_AddBoolToObject(r, "alternate_enabled", node->alternate_enabled);
+    cJSON_AddStringToObject(r, "alternate_state", node->alternate.verified ? "active" :
+                            node->alternate.open ? "probing" : "idle");
+#endif
     cJSON_AddBoolToObject(r, "joined", node->joined);
     cJSON_AddBoolToObject(r, "mesh_paused", node->mesh_paused);
     cJSON_AddBoolToObject(r, "joining", node->joining_in_progress);
@@ -581,6 +586,19 @@ static void handle_ipc_request(orb_ipc_t *ipc, orb_sock_t cs, orb_node_t *node, 
         return;
     }
 
+#if defined(_WIN32) || defined(__APPLE__)
+    if (!strcmp(method, "POST") && !strcmp(path, "/api/experiments/alternate-ipv4")) {
+        const cJSON *enabled = cJSON_GetObjectItemCaseSensitive(req, "enabled");
+        bool valid = cJSON_IsBool(enabled);
+        bool ok = valid && orb_node_set_alternate(node, cJSON_IsTrue(enabled));
+        cJSON *res = cJSON_CreateObject();
+        cJSON_AddBoolToObject(res, "ok", ok);
+        if (!ok) cJSON_AddStringToObject(res, "error", valid ? "Cannot save setting" : "Expected boolean");
+        cJSON_Delete(req);
+        send_http_json(cs, ok ? 200 : valid ? 500 : 400, res);
+        return;
+    }
+#endif
     if (strcmp(method, "POST") == 0 && strcmp(path, "/api/logs/debug") == 0) {
         const cJSON *enabled = cJSON_GetObjectItemCaseSensitive(req, "enabled");
         const cJSON *persistent = cJSON_GetObjectItemCaseSensitive(req, "persistent");

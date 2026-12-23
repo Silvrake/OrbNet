@@ -56,6 +56,10 @@ int main(void) {
         assert(q->cand_count == 1);
     }
     assert(verified_relay_source(n, &old) == 1 && verified_relay_source(n, &other) == 2);
+    assert(!pick_best_relay_for(n, pc));
+    b->topo.updated_ms = orb_now_ms();
+    b->topo.link_count = 1;
+    b->topo.links[0].peer_id4 = pc->node_id4;
     assert(pick_best_relay_for(n, pc) == 2);
     add_peer_cand(n, pc, &moved.v4, false);
     assert(pc->cand_count == 2 && b->cand_count == 1 && matches_source(pc, &old));

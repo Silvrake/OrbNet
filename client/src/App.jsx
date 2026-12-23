@@ -6,6 +6,7 @@ import {
   Network,
   ShieldCheck,
   ScrollText,
+  FlaskConical,
   PlusCircle,
   KeyRound,
   Copy,
@@ -65,6 +66,7 @@ export default function App() {
   const [peersData, setPeersData] = useState({ members: [], routes: [], admins: [], enrollments: [] });
   const [logs, setLogs] = useState([]);
   const [debug, setDebug] = useState(null);
+  const [experimentBusy, setExperimentBusy] = useState(false);
   const [debugBusy, setDebugBusy] = useState(false);
   const [debugOnly, setDebugOnly] = useState(false);
   const [logQuery, setLogQuery] = useState('');
@@ -227,6 +229,19 @@ export default function App() {
   const copyText = (text, label = uiText('已复制到剪贴板')) => {
     navigator.clipboard.writeText(text);
     notify(label);
+  };
+
+  const changeAlternate = async enabled => {
+    setExperimentBusy(true);
+    try {
+      const result = await api.setAlternate(enabled);
+      if (!result.ok) throw new Error();
+      await refreshAll();
+    } catch {
+      notify(uiText('实验设置保存失败'));
+    } finally {
+      setExperimentBusy(false);
+    }
   };
 
   const changeDebug = async (enabled, persistent) => {
@@ -836,6 +851,11 @@ export default function App() {
             >
               <ScrollText size={17} />
               <span>{uiText("日志与设置")}</span>
+            </button>
+            <button className={tab === 'experiments' ? 'nav-item active' : 'nav-item'}
+              onClick={() => setTab('experiments')}>
+              <FlaskConical size={17} />
+              <span>{uiText('实验功能')}</span>
             </button>
           </nav>
 
@@ -2284,6 +2304,32 @@ export default function App() {
           )}
 
           {/* ==================== TAB 7: LOGS & SETTINGS ==================== */}
+          {tab === 'experiments' && (
+            <>
+              <div className="page-header">
+                <div className="page-title">{uiText('实验功能')}</div>
+              </div>
+              <section className="card" style={{ padding: 22 }}>
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                  <strong>{uiText('备用端口')} · IPv4 UDP</strong>
+                  <input type="checkbox" role="switch" className="status-switch"
+                    disabled={!daemonOnline || experimentBusy || typeof status?.alternate_enabled !== 'boolean'}
+                    checked={!!status?.alternate_enabled} onChange={e => changeAlternate(e.target.checked)} />
+                </label>
+                <p role="status" style={{ margin: '14px 0' }}>
+                  {!daemonOnline ? uiText('守护进程离线') : experimentBusy ? uiText('正在保存')
+                    : typeof status?.alternate_enabled !== 'boolean' ? uiText('请更新组网内核')
+                    : !status.alternate_enabled ? uiText('已关闭')
+                    : status.alternate_state === 'active' ? uiText('正在使用备用端口')
+                    : status.alternate_state === 'probing' ? uiText('正在验证备用路径')
+                    : uiText('已开启，等待符合条件的中转连接')}
+                </p>
+                <p className="page-subtitle">{uiText('直连多次失败时尝试另一个端口。验证期间保留中转，仅对验证成功的设备切换。')}</p>
+                <p className="page-subtitle">{uiText('设置保存在本机，重启后仍生效。关闭会释放备用端口，连接可能短暂中断。')}</p>
+              </section>
+            </>
+          )}
+
           {tab === 'logs' && (
             <>
               <div className="page-header">

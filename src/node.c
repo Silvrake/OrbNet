@@ -185,6 +185,19 @@ static orb_direct_t *candidate_transport(orb_node_t *node, const orb_peer_conn_t
     return &node->direct;
 }
 
+bool orb_node_set_alternate(orb_node_t *node, bool enabled) {
+    bool previous = node->alternate_enabled, configured = node->alternate_configured;
+    node->alternate_enabled = enabled;
+    node->alternate_configured = true;
+    if (!orb_node_save_config(node)) {
+        node->alternate_enabled = previous;
+        node->alternate_configured = configured;
+        return false;
+    }
+    if (!enabled) close_alternate(node);
+    return true;
+}
+
 static bool alternate_allowed(const orb_node_t *node, const orb_peer_conn_t *pc) {
     if (!node->joined || node->mesh_paused || !pc || !pc->in_use || !pc->sess.established ||
         pc->sim_block_direct || !node->state.settings.allow_direct ||
@@ -726,6 +739,9 @@ static bool load_node_config(orb_node_t *node) {
     const cJSON *net   = cJSON_GetObjectItemCaseSensitive(root, "net");
     const cJSON *caps  = cJSON_GetObjectItemCaseSensitive(root, "caps");
     const cJSON *rdv   = cJSON_GetObjectItemCaseSensitive(root, "rdv");
+    const cJSON *alt = cJSON_GetObjectItemCaseSensitive(root, "experimental_alt_ipv4");
+    node->alternate_configured = cJSON_IsBool(alt);
+    node->alternate_enabled = cJSON_IsTrue(alt);
     node->debug_persistent = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "debug"));
     node->mesh_paused = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "mesh_paused"));
 
@@ -792,6 +808,8 @@ bool orb_node_save_config(const orb_node_t *node) {
     if (!node) return false;
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "net", node->joined ? node->state.net_root_pk_hex : "");
+    if (node->alternate_configured)
+        cJSON_AddBoolToObject(root, "experimental_alt_ipv4", node->alternate_enabled);
     cJSON_AddBoolToObject(root, "debug", node->debug_persistent);
     cJSON_AddBoolToObject(root, "mesh_paused", node->joined && node->mesh_paused);
     cJSON_AddStringToObject(root, "device_name", node->device_name);
@@ -860,6 +878,10 @@ bool orb_node_init(orb_node_t *node, const char *data_dir, uint16_t preferred_po
 #endif
 
     load_node_config(node);
+    if (!node->alternate_configured) {
+        const char *env = getenv("ORBNET_EXPERIMENTAL_ALT_IPV4");
+        node->alternate_enabled = env && !strcmp(env, "1");
+    }
 
     /* Load or generate persistent X25519 node.key */
     char kpath[560];
@@ -1152,33 +1174,34 @@ static void node_rebuild_routes_and_peers(orb_node_t *node) {
  * ============================================================ */
 
 /* Pick lowest-latency online relay node R connected to us (and ideally to target B) (Section 11.1) */
+/* Reports arrive every 10 seconds. Never infer a missing second leg. */
+static bool relay_link(const orb_member_info_t *rm, const orb_peer_conn_t *rpc,
+                       const orb_peer_conn_t *target, uint64_t now, uint32_t *rtt) {
+    if (!rm || !rm->relay_on || rm->revoked || !rpc || rpc == target ||
+        rm->node_id4 != rpc->node_id4 || memcmp(rpc->node_pk, rm->node_pk, 32) ||
+        !rpc->sess.established || !rpc->direct_verified || !rpc->has_direct_addr ||
+        now < rpc->relay_retry_ms || !rpc->topo.updated_ms || now < rpc->topo.updated_ms ||
+        now - rpc->topo.updated_ms > 35000) return false;
+    for (size_t i = 0; i < rpc->topo.link_count; ++i) {
+        if (rpc->topo.links[i].peer_id4 == target->node_id4) {
+            *rtt = rpc->topo.links[i].rtt_ms;
+            return true;
+        }
+    }
+    return false;
+}
+
 static uint32_t pick_best_relay_for(orb_node_t *node, const orb_peer_conn_t *target) {
     uint32_t best_id4 = 0;
-    uint32_t best_score = 0xFFFFFFFFU;
-
+    uint64_t best_score = UINT64_MAX, now = orb_now_ms();
     for (size_t i = 0; i < node->state.member_count; i++) {
         const orb_member_info_t *rm = &node->state.members[i];
-        if (!rm->relay_on || rm->revoked) continue;
-        if (rm->node_id4 == node->my_id4 || rm->node_id4 == target->node_id4) continue;
-
+        if (!rm->relay_on || rm->revoked || rm->node_id4 == node->my_id4 ||
+            rm->node_id4 == target->node_id4) continue;
         orb_peer_conn_t *rpc = find_peer_by_id4(node, rm->node_id4);
-        if (!rpc || memcmp(rpc->node_pk, rm->node_pk, 32) || !rpc->sess.established ||
-            !rpc->direct_verified || !rpc->has_direct_addr) continue;
-
-        /* Check if R reported a direct link to target in topology */
-        uint32_t r_to_b_rtt = 500; /* default fallback if topology hasn't arrived yet */
-        bool has_explicit_link = false;
-        for (size_t l = 0; l < rpc->topo.link_count; l++) {
-            if (rpc->topo.links[l].peer_id4 == target->node_id4) {
-                r_to_b_rtt = rpc->topo.links[l].rtt_ms;
-                has_explicit_link = true;
-                break;
-            }
-        }
-
-        uint32_t my_to_r_rtt = rpc->rtt_ms > 0 ? rpc->rtt_ms : 15;
-        uint32_t load_penalty = rpc->topo.active_pairs * 10;
-        uint32_t score = my_to_r_rtt + r_to_b_rtt + load_penalty + (has_explicit_link ? 0 : 1000);
+        uint32_t rtt;
+        if (!relay_link(rm, rpc, target, now, &rtt)) continue;
+        uint64_t score = (uint64_t)rpc->topo.active_pairs * 10 + rtt + (rpc->rtt_ms ? rpc->rtt_ms : 15);
         if (score < best_score) {
             best_score = score;
             best_id4 = rm->node_id4;
@@ -1210,7 +1233,9 @@ static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
     }
     if (pc->relay_via_id4 != 0) {
         orb_peer_conn_t *rpc = find_peer_by_id4(node, pc->relay_via_id4);
-        if (!rpc || !rpc->sess.established || !rpc->direct_verified || !rpc->has_direct_addr) {
+        uint32_t rtt;
+        if (!rpc || !relay_link(orb_state_find_member(&node->state, rpc->node_pk),
+                                rpc, pc, orb_now_ms(), &rtt)) {
             pc->relay_via_id4 = pick_best_relay_for(node, pc);
             rpc = pc->relay_via_id4 ? find_peer_by_id4(node, pc->relay_via_id4) : NULL;
         }
@@ -1225,7 +1250,11 @@ static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
                 if (trace) snprintf(operation, sizeof(operation), "relay H%u peer=%s via=%s src=%u dst=%u",
                                     wire_pkt[0], punch_peer_vip(node, pc), punch_peer_vip(node, rpc),
                                     node->my_id4, pc->node_id4);
-                return send_active(node, rpc, rbuf, (size_t)rlen, trace ? operation : NULL);
+                if (send_active(node, rpc, rbuf, (size_t)rlen, trace ? operation : NULL)) return true;
+                rpc->relay_retry_ms = orb_now_ms() + 10000;
+                pc->relay_via_id4 = pick_best_relay_for(node, pc);
+                rpc = pc->relay_via_id4 ? find_peer_by_id4(node, pc->relay_via_id4) : NULL;
+                return rpc && send_active(node, rpc, rbuf, (size_t)rlen, NULL);
             }
         }
     }
@@ -1480,9 +1509,10 @@ static bool start_alternate(orb_node_t *node, orb_peer_conn_t *pc, uint64_t now)
         !orb_sockaddr_equal(&node->observed_mapping, &node->direct.public_addr) ||
         !alternate_allowed(node, pc)) return false;
     orb_peer_conn_t *relay = find_peer_by_id4(node, pc->relay_via_id4);
-    if (!relay || !relay->sess.established || !relay->direct_verified || !relay->has_direct_addr) return false;
-    const char *enabled = getenv("ORBNET_EXPERIMENTAL_ALT_IPV4");
-    if (!enabled || strcmp(enabled, "1")) return false;
+    uint32_t rtt;
+    if (!node->alternate_enabled || !relay ||
+        !relay_link(orb_state_find_member(&node->state, relay->node_pk), relay, pc, now, &rtt))
+        return false;
     const struct sockaddr_in *target = NULL, *server = NULL;
     for (size_t i = pc->cand_count; i > 0; i--) {
         const orb_cand_t *c = &pc->cands[i - 1];
@@ -1498,8 +1528,10 @@ static bool start_alternate(orb_node_t *node, orb_peer_conn_t *pc, uint64_t now)
             can_probe_endpoint(node, &r->server_addr)) { server = &r->server_addr; break; }
     }
     if (!server) return false;
-    node->alternate.open_after_ms = now + 30000;
-    pc->alternate_after_ms = now + 180000;
+    uint16_t jitter[2];
+    if (!orb_random_bytes((uint8_t *)jitter, sizeof(jitter))) return false;
+    node->alternate.open_after_ms = now + 30000 + jitter[0] % 5001;
+    pc->alternate_after_ms = now + 180000 + jitter[1] % 15001;
     if (!orb_random_bytes(node->alternate.challenge, 8) ||
         !orb_direct_open_alternate(&node->alternate.transport, server, node->loopback_test_mode, now))
         return false;

@@ -78,6 +78,7 @@ typedef struct {
     /* Sync & topology state */
     uint8_t            last_sent_digest[32];
     orb_peer_topo_t    topo;
+    uint64_t           relay_retry_ms;
 
     /* Simulated NAT block mask for automated multi-node testing (blocks direct UDP from/to this peer) */
     bool               sim_block_direct;
@@ -127,6 +128,7 @@ typedef struct {
     bool               mesh_paused;
     uint64_t           punch_trace_rx_ms[2];
     bool               debug_persistent;
+    bool               alternate_enabled, alternate_configured;
     uint64_t           debug_until_ms;
     uint64_t           debug_relay_rx_ms[32][2]; /* bounded sampling by pair and handshake type */
     uint64_t           debug_drop_ms[2];
@@ -198,6 +200,7 @@ bool orb_node_init(orb_node_t *node, const char *data_dir, uint16_t preferred_po
 void orb_node_stop(orb_node_t *node);
 
 /* Run one non-blocking event-loop iteration */
+bool orb_node_set_alternate(orb_node_t *node, bool enabled);
 bool orb_node_set_debug(orb_node_t *node, bool enabled, bool persistent);
 void orb_node_selftest_request_intro(orb_node_t *node, orb_peer_conn_t *peer);
 void orb_node_step(orb_node_t *node, uint64_t now_ms);

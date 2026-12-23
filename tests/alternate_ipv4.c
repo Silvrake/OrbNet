@@ -47,7 +47,7 @@ static void check_sibling(orb_node_t *n, orb_direct_t *sibling, orb_session_t *s
     assert(b->sess.rx_any && b->direct_verified && b->direct_addr.sin_port == htons(sibling->bound_port));
 }
 
-static void scenario(bool success) {
+static void scenario(bool success, bool disable) {
     orb_node_t *n = calloc(1, sizeof(*n));
     orb_direct_t target, sibling, stun;
     assert(n && orb_direct_open(&target, 0, true) && orb_direct_open(&sibling, 0, true));
@@ -84,6 +84,16 @@ static void scenario(bool success) {
         p->direct_verified = i == 1;
     }
     orb_peer_conn_t *a = &n->peers[0], *b = &n->peers[1];
+    assert(!pick_best_relay_for(n, a));
+    b->topo.link_count = 1;
+    b->topo.links[0].peer_id4 = a->node_id4;
+    b->topo.updated_ms = now - 36000;
+    assert(!pick_best_relay_for(n, a));
+    b->topo.updated_ms = now;
+    b->relay_retry_ms = now + 10000;
+    assert(!pick_best_relay_for(n, a));
+    b->relay_retry_ms = 0;
+    assert(pick_best_relay_for(n, a) == b->node_id4);
     a->relay_via_id4 = b->node_id4;
     uint8_t buf[4096], plain[4096], type;
     struct sockaddr_in src, alt;
@@ -93,13 +103,23 @@ static void scenario(bool success) {
     check_sibling(n, &sibling, &remote[1]);
     assert(!start_alternate(n, a, now));
     a->recovery_round = 3;
-    assert(!_putenv("ORBNET_EXPERIMENTAL_ALT_IPV4="));
+    assert(!n->alternate_enabled);
     assert(!start_alternate(n, a, now) && !n->alternate.open);
-    assert(!_putenv("ORBNET_EXPERIMENTAL_ALT_IPV4=1"));
+    char temp[MAX_PATH], dir[MAX_PATH], config[MAX_PATH + 16];
+    assert(GetTempPathA(sizeof(temp), temp));
+    snprintf(dir, sizeof(dir), "%sorbnet-test-%lu-%d", temp, GetCurrentProcessId(), success);
+    assert(CreateDirectoryA(dir, NULL));
+    snprintf(config, sizeof(config), "%s\\node.json", dir);
+    snprintf(n->data_dir, sizeof(n->data_dir), "%s", dir);
+    assert(orb_node_set_alternate(n, true));
+    n->alternate_enabled = false;
+    assert(load_node_config(n) && n->alternate_enabled);
     a->recovery_round = 2;
     n->last_housekeeping_ms = 0;
     pump(n);
     assert(n->alternate.open && !n->alternate.verified && a->relay_via_id4 == b->node_id4);
+    assert(n->alternate.open_after_ms >= now + 30000 && n->alternate.open_after_ms <= orb_now_ms() + 35000);
+    assert(a->alternate_after_ms >= now + 180000 && a->alternate_after_ms <= orb_now_ms() + 195000);
     assert(!start_alternate(n, b, now));
     int len = receive(&stun, buf, &alt);
     assert(len == 20 && alt.sin_port == htons(n->alternate.transport.bound_port));
@@ -166,7 +186,12 @@ static void scenario(bool success) {
         assert(receive(&sibling, buf, &src) > 9 && buf[0] == PKT_OUTER_RELAY);
     }
     check_sibling(n, &sibling, &remote[1]);
-    if (success) {
+    if (disable) {
+        assert(orb_node_set_alternate(n, false));
+        assert(!n->alternate.open && !a->direct_verified && a->sess.established);
+        assert(orb_node_ping_peer(n, a->node_pk));
+        assert(receive(&sibling, buf, &src) > 9 && buf[0] == PKT_OUTER_RELAY);
+    } else if (success) {
         step_alternate(n, now + 16000);
         assert(receive(&stun, buf, &src) == 20 && orb_sockaddr_equal(&src, &alt));
         /* A verified alternate can later go silent. Use normal demotion,
@@ -186,15 +211,20 @@ static void scenario(bool success) {
     orb_direct_close(&target);
     orb_direct_close(&sibling);
     orb_direct_close(&stun);
+    assert(orb_node_set_alternate(n, false));
+    assert(load_node_config(n) && !n->alternate_enabled && n->alternate_configured);
+    assert(DeleteFileA(config) && RemoveDirectoryA(dir));
+    assert(!orb_node_set_alternate(n, true) && !n->alternate_enabled);
     free(n);
 }
 
 int main(void) {
     WSADATA w;
     assert(!WSAStartup(MAKEWORD(2, 2), &w));
-    assert(!_putenv("ORBNET_EXPERIMENTAL_ALT_IPV4=1"));
-    scenario(true);
-    scenario(false);
+
+    scenario(true, false);
+    scenario(false, false);
+    scenario(true, true);
     WSACleanup();
     puts("PASS alternate IPv4, isolated STUN, sibling traffic and relay fallback");
     return 0;
