@@ -4,7 +4,7 @@
 
 OrbNet 通过加密的对等连接让不同网络中的设备互访。Windows、macOS 和 Android 共用组网核心。即使底层连接切换到 IPv6，应用仍可使用原来的虚拟 IPv4 地址。
 
-**Windows 2.2.9** 是面向组网成员的 x64 正式版。Android 源码版本为 **0.9.30-alpha**（versionCode 61）。
+**Windows 2.2.10** 是面向组网成员的 x64 正式版。Android 源码版本为 **0.9.30-alpha**（versionCode 61）。
 
 [参与贡献](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [GPL-3.0-only](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码包范围](SOURCE_SNAPSHOT.md)
 
@@ -16,7 +16,7 @@ OrbNet 通过加密的对等连接让不同网络中的设备互访。Windows、
 
 | 目标 | 命令 | 源码 ZIP 解压后的输出 |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.9-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.10-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -54,6 +54,8 @@ Windows 和 macOS 共用桌面控制台和 Mihomo（Clash Meta）配置管理。
 Mac 从用户目录的调试版升级时，先在菜单栏退出旧实例，确认系统代理已恢复，再打开 `/Applications/OrbNet.app`。保留 `~/.orbnet` 中的成员身份和配置。启用系统代理前，请先导入可信配置并确认本地代理可用。默认构建的 Mac 安装包未签名、未公证，详见 [macOS 构建与验收](macos/README.md)。
 
 ## Windows 正式版
+
+Windows 2.2.10 新增智能择优、TCP 优先和 UDP 优先。智能模式在两条直连可用时比较平滑往返延迟，相同则优先 TCP。
 
 **Windows 2.2.9** 使用内置 SNTP 校准 TCP 协商时间，不修改系统时钟。三个时间源中至少两个一致才生效。OrbNet 管理的 Meta TUN 接管路由且存在唯一物理出口时，TCP STUN 和直连拨号使用同一物理网卡。默认不启用自动 TCP 直连和中转。两台 Windows 真机已连续三轮通过双向认证回显，其他网络仍受 NAT 策略影响。安装包未签名，请先核对同名 SHA-256 文件。
 

@@ -4,7 +4,7 @@
 
 OrbNet connects devices across networks over encrypted peer links. Windows, macOS and Android share a networking core. Applications can keep using the same virtual IPv4 address even when the connection switches to IPv6.
 
-**Windows 2.2.9** is the x64 release for mesh members. The Android source version is **0.9.30-alpha** (versionCode 61).
+**Windows 2.2.10** is the x64 release for mesh members. The Android source version is **0.9.30-alpha** (versionCode 61).
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [GPL-3.0-only](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Source archive contents](SOURCE_SNAPSHOT.md)
 
@@ -16,7 +16,7 @@ Install the tools below and run the command for your platform from the source ro
 
 | Target | Command | Output relative to the extracted source ZIP |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.9-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.10-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -54,6 +54,8 @@ Windows and macOS share the console and Mihomo (Clash Meta) profile manager. Mac
 When upgrading a Mac debug build in your home directory, quit it from the menu bar, check that the system proxy has been restored and open `/Applications/OrbNet.app`. Keep the identity and settings in `~/.orbnet`. Import a trusted profile and test the local proxy before enabling the system proxy. See the [macOS guide](macos/README.md).
 
 ## Windows release
+
+Windows 2.2.10 adds Smart, Prefer TCP and Prefer UDP. Smart compares smoothed round-trip times when both direct paths are available and chooses TCP on ties.
 
 **Windows 2.2.9** uses an internal SNTP clock for TCP negotiation without changing system time. Two of three time sources must agree. When OrbNet manages Meta TUN and detects a single physical uplink, TCP STUN and direct dialing use that same interface. The installer is unsigned. Verify the matching SHA-256 before installing. Automatic TCP direct connections and relays remain opt-in. The two-Windows-host field test passed three times. Other networks can behave differently.
 
