@@ -159,6 +159,7 @@ typedef struct {
         struct sockaddr_in target;
         uint64_t expires_ms, probe_after_ms, open_after_ms;
     } alternate;
+    struct tcp_relay *tcp;
     orb_relay_engine_t relay_engine;
     orb_rdv_t          rdv;
     bool               rdv_started;

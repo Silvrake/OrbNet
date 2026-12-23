@@ -893,6 +893,11 @@ bool orb_node_save_config(const orb_node_t *node) {
     return ok;
 }
 
+static bool tcp_queue_relay(orb_node_t *, const uint8_t *, size_t);
+static void tcp_configure(orb_node_t *, const char *, const char *);
+static uint32_t tcp_route(orb_node_t *, const orb_peer_conn_t *);
+static bool tcp_send(orb_node_t *, orb_peer_conn_t *, const uint8_t *, size_t);
+
 bool orb_node_init(orb_node_t *node, const char *data_dir, uint16_t preferred_port,
                    bool no_tun, bool loopback_test_mode) {
     memset(node, 0, sizeof(*node));
@@ -969,6 +974,8 @@ bool orb_node_init(orb_node_t *node, const char *data_dir, uint16_t preferred_po
     orb_relay_init(&node->relay_engine, node->local_relay_on,
                    node->local_relay_max_mbps, node->local_relay_max_pairs);
 
+    if (!loopback_test_mode)
+        tcp_configure(node, getenv("ORBNET_TCP_LISTEN"), getenv("ORBNET_TCP_RELAY"));
     /* Load persisted state.json if already joined */
     char spath[560];
     build_path(node, "state.json", spath, sizeof(spath));
@@ -1247,7 +1254,7 @@ static uint32_t pick_best_relay_for(orb_node_t *node, const orb_peer_conn_t *tar
             best_id4 = rm->node_id4;
         }
     }
-    return best_id4;
+    return best_id4 ? best_id4 : tcp_route(node, target);
 }
 
 static bool send_active(orb_node_t *node, const orb_peer_conn_t *pc, const uint8_t *buf,
@@ -1279,6 +1286,10 @@ static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
             pc->relay_via_id4 = pick_best_relay_for(node, pc);
             rpc = pc->relay_via_id4 ? find_peer_by_id4(node, pc->relay_via_id4) : NULL;
         }
+        if (pc->relay_via_id4 && pc->relay_via_id4 == tcp_route(node, pc) &&
+            (!rpc || !relay_link(orb_state_find_member(&node->state, rpc->node_pk),
+                                rpc, pc, orb_now_ms(), &rtt)))
+            return tcp_send(node, pc, wire_pkt, wire_len);
         if (rpc && rpc->has_direct_addr) {
             uint8_t rbuf[4096];
             int rlen = orb_relay_wrap(node->my_id4, pc->node_id4, wire_pkt, wire_len, rbuf, sizeof(rbuf));
@@ -1294,6 +1305,8 @@ static bool send_wire_to_peer(orb_node_t *node, orb_peer_conn_t *pc,
                 rpc->relay_retry_ms = orb_now_ms() + 10000;
                 pc->relay_via_id4 = pick_best_relay_for(node, pc);
                 rpc = pc->relay_via_id4 ? find_peer_by_id4(node, pc->relay_via_id4) : NULL;
+                if (pc->relay_via_id4 && pc->relay_via_id4 == tcp_route(node, pc))
+                    return tcp_queue_relay(node, rbuf, (size_t)rlen);
                 return rpc && send_active(node, rpc, rbuf, (size_t)rlen, NULL);
             }
         }
@@ -2494,7 +2507,10 @@ static void schedule_recovery(orb_node_t *node, orb_peer_conn_t *pc, uint64_t no
     }
 }
 
+#include "tcp_relay.inc"
+
 void orb_node_invalidate_mapping(orb_node_t *node) {
+    tcp_reset(node);
     close_alternate(node);
     memset(&node->observed_mapping, 0, sizeof(node->observed_mapping));
     node->mapping_refresh_after_ms = node->recovery_stun_after_ms = 0;
@@ -2718,6 +2734,7 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
 
     /* Independent receive budgets keep trial traffic off the shared socket. */
     drain_udp(node, now_ms, false);
+    tcp_step(node, now_ms);
     if (node->mesh_paused) return;
     if (alternate_owner(node, now_ms)) {
         drain_udp(node, now_ms, true);
@@ -2992,6 +3009,9 @@ void orb_node_step(orb_node_t *node, uint64_t now_ms) {
 
 void orb_node_stop(orb_node_t *node) {
     if (!node) return;
+    tcp_reset(node);
+    free(node->tcp);
+    node->tcp = NULL;
     orb_gateway_reset(node);
     if (node->rdv_started) {
         orb_rdv_publish_my_status(&node->rdv, "{}", false);
@@ -3278,6 +3298,7 @@ bool orb_node_set_mesh_paused(orb_node_t *node, bool paused) {
         node->mesh_paused = !paused;
         return false;
     }
+    if (paused) tcp_reset(node);
     if (!paused) {
         node_rebuild_routes_and_peers(node);
         return true;
@@ -3312,6 +3333,7 @@ bool orb_node_set_mesh_paused(orb_node_t *node, bool paused) {
 
 void orb_node_leave_network(orb_node_t *node) {
     if (!node) return;
+    tcp_reset(node);
     orb_gateway_reset(node);
     if (node->rdv_started) {
         orb_rdv_publish_my_status(&node->rdv, "{}", false);

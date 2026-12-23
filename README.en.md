@@ -126,6 +126,16 @@ On Windows, **Disconnect mesh (keep Clash)** retains membership. Use **Reconnect
 4. **Presigned invitations and encrypted relays.** An `orbnet2-` invitation lets a member join through any online contact while the administrator is offline. Admission finalizes when the administrator returns. Conflicting uses of a single-use invitation suspend both sides. Relays forward Type 5 ciphertext without reading it. Background probes switch back to direct links when possible.
 5. **Windows adapter and access control.** OrbNet dynamically loads `wintun.dll`, creates an OrbNet adapter and sets firewall rules. If a shared subnet overlaps a local network, only the mapped subnet is installed and NETMAP translates it. The receiver enforces protocol and port ACLs.
 
+## Optional single-hop TCP relay (experimental source build)
+
+A, B and D must already be members of the same network. A and D can start without any UDP sessions. **Both A and D must be able to reach B's TCP address and port.** Use an underlay address outside the mesh. The example uses a documentation address.
+
+1. Enable relaying on B and let the membership update propagate. Set `ORBNET_TCP_LISTEN=192.0.2.10:45690` in B's daemon environment using its local IPv4 address.
+2. Set `ORBNET_TCP_RELAY=<B's 64-hex-digit node public key>@192.0.2.10:45690` in the daemon environment on A and D. For a forwarded port, use the reachable external address and port.
+3. Restart each process with only one of the variables set. Remove it and restart to disable. This feature opens no listener by default and makes no firewall changes. It supports one fixed IPv4 relay and has no graphical configuration yet.
+
+Each TCP leg uses Noise IK to verify membership, network root key and the `ORB-TCP1` capability. Older peers and failed negotiations retain existing UDP behavior. B forwards end-to-end handshakes and ciphertext only over confirmed links. Membership revocation, pair and bandwidth limits apply, and the receiver enforces IPv4 ACLs. Verified direct UDP takes priority, with TCP kept on standby. Each listener admits up to 32 connections. A full 32 KiB send queue drops whole frames. Handshake and receive timeouts are 6 and 15 seconds respectively. Reconnect delays range from 1 to 32 seconds.
+
 ## Mesh networking roadmap
 
 **Released in 2.1.0.** Native clients support IPv4 and IPv6 UDP direct links, candidate refresh and new handshakes after network changes, and single-hop relays. Existing `INTRO` messages assist candidate exchange and hole punching. They do not forward application traffic along a chain of introductions.
@@ -134,7 +144,7 @@ On Windows, **Disconnect mesh (keep Clash)** retains membership. Use **Reconnect
 
 ### Implementation order
 
-All items below are planned, in dependency order.
+Work is listed in dependency order. The single-hop TCP experiment is described above.
 
 1. **Broaden recovery testing.** Test WAN reconnects, port reuse and alternate port switching behind real NATs. Alternate port retries now use jitter (30–35 seconds globally and 180–195 seconds per peer). The macOS switch still needs native verification. Verify recovery without a relay on real networks and check Android VPN socket protection.
 2. **Race TCP and UDP direct connections.** Maintain separate IPv4 and IPv6 candidates for both protocols. Try conventional TCP connections and simultaneous open. Bound concurrency, timeouts and retries. Use the first authenticated path and cancel redundant attempts. Negotiate capabilities first so older clients can keep using UDP.
