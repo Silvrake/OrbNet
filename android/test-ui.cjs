@@ -32,10 +32,11 @@ const asset = name => fs.readFileSync(process.argv[2]
    }
   }
   const key='ab'.repeat(32);
-  const tcpRelay={trial:{},autoDirect:false,autoRelay:false,mode:'off',state:'off',direct:{mode:'off',peers:[{key,name:'B'}]},relays:[{key,name:'B',vip:'10.0.0.2'}]};
+  const tcpRelay={trial:{},autoIssues:[{name:'B',reason:'observed'}],autoDirect:false,autoRelay:false,mode:'off',state:'off',direct:{mode:'off',peers:[{key,name:'B'}]},relays:[{key,name:'B',vip:'10.0.0.2'}]};
   await page.evaluate(tcpRelay=>receive('sync',{...s,tcpRelay}),tcpRelay);
   await click('testTcp');
   await page.selectOption('#testTcpKey',key);
+  await page.getByText(/Mapping observed[,，] *awaiting direct authentication|已观测映射，等待直连认证/i).first().waitFor({timeout:5000});
   await click('startTcpTest');
   assert.deepEqual(JSON.parse((await page.evaluate(()=>calls.pop()))[1]),{trial:true,key,consent:true});
   await page.evaluate(tcpRelay=>receive('sync',{...s,tcpRelay}),{...tcpRelay,trial:{key,state:'ready',path:'TCP IPv4',seconds:59,packets:1}});

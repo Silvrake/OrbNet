@@ -1,0 +1,96 @@
+"""Run with unshare -Urn python3 tests/tcp_nat.py TEST NODE MODE.
+Each child gets its own network namespace. Userspace models two translating
+routers with per-destination inbound filters. No host route or firewall edits."""
+import array,ctypes,fcntl,os,select,socket,struct,subprocess,sys,time
+
+exe,node,mode=sys.argv[1:]
+assert mode in ('stable','dependent','offline','oneway','changed','legacy')
+assert len(socket.if_nameindex())==1 and socket.if_nameindex()[0][1]=='lo'
+ips=['10.1.0.2','10.2.0.2','198.51.100.10']
+if mode=='oneway': ips[1]='203.0.113.20'
+external=['203.0.113.11','203.0.113.20',ips[2]]
+raw=list(map(socket.inet_aton,ips))
+ext=list(map(socket.inet_aton,external))
+secret=os.urandom(96)
+clients={}
+fds={}
+def spawn(i):
+    parent,child=socket.socketpair()
+    pid=os.fork()
+    if pid==0:
+        os.setpgrp()
+        parent.close()
+        assert ctypes.CDLL(None).unshare(0x40000000)==0
+        fd=os.open('/dev/net/tun',os.O_RDWR)
+        fcntl.ioctl(fd,0x400454ca,struct.pack('16sH',b'lab0',0x1001))
+        for args in ('link set lo up','link set lab0 up','addr add '+ips[i]+'/32 dev lab0','route add default dev lab0'):
+            subprocess.run(['ip']+args.split(),check=True)
+        socket.send_fds(child,[b'x'],[fd])
+        child.close()
+        os.environ['ORB_ISOLATED_TUN']='1'
+        if i==2:
+            subprocess.Popen([node,'-e',"""const a=require("aedes")();require("net").createServer(a.handle).listen(1883,"198.51.100.10")"""])
+            time.sleep(.7)
+            if mode=='offline': time.sleep(45);os._exit(0)
+        binary=os.environ["LEGACY_RELAY"] if i==2 and mode=="legacy" else exe
+        result=subprocess.run([binary,str(i),ips[i],mode],input=secret)
+        os._exit(result.returncode & 255)
+    child.close()
+    _,handles,_,_=socket.recv_fds(parent,1,1)
+    fds[handles[0]]=i
+    parent.close()
+    clients[i]=pid
+
+def checksum(x):
+    if len(x)%2:x+=b'\0'
+    total=sum(struct.unpack('!%dH'%(len(x)//2),x))
+    while total>>16: total=(total&65535)+(total>>16)
+    return total^65535
+
+def transmit(fd,p):
+    if len(p)<40 or p[9]!=6 or p[0]!=69:return
+    src=fds[fd]
+    if p[16:20] not in ext:return
+    dst=ext.index(p[16:20])
+    if src==dst or p[12:16]!=raw[src]:return
+    sp,dp=struct.unpack('!HH',p[20:24])
+    translated=sp
+    if src!=2 and raw[src]!=ext[src]:
+        shift=137 if mode=='dependent' and dst!=2 else 0
+        translated=12000+(sp+1700*src+shift)%48000
+        mappings[src,translated,dst,dp]=sp
+        if dst!=2 and p[33]&2: syns.add(src)
+    if dst!=2 and raw[dst]!=ext[dst]:
+        dp=mappings.get((dst,dp,src,translated))
+        if not dp:return
+    z=bytearray(p)
+    z[12:20]=ext[src]+raw[dst]
+    z[20:24]=struct.pack('!HH',translated,dp)
+    z[10:12]=z[36:38]=bytes(2)
+    z[10:12]=struct.pack('!H',checksum(bytes(z[:20])))
+    z[36:38]=struct.pack('!H',checksum(bytes(z[12:20])+struct.pack('!HH',6,len(z)-20)+bytes(z[20:])))
+    os.write(next(k for k,v in fds.items() if v==dst),z)
+
+mappings={}
+syns=set()
+# Separate process group lets the harness terminate only its test descendants.
+try:
+    spawn(2);time.sleep(1);spawn(0);spawn(1)
+    results={}
+    deadline=time.monotonic()+43
+    while time.monotonic()<deadline and len(results)<2:
+        for fd in select.select(list(fds),[],[],.02)[0]:
+            transmit(fd,os.read(fd,65535))
+        for i in (0,1):
+            if i not in results:
+                pid,status=os.waitpid(clients[i],os.WNOHANG)
+                if pid:results[i]=status
+    assert results=={0:0,1:0},results
+    if mode in ('stable','dependent','changed'):assert syns=={0,1}
+    if mode in ('offline','legacy'):assert not syns
+    print('PASS',mode,'two isolated peer stacks, TCP SYN sources',len(syns),flush=True)
+finally:
+    import signal
+    for pid in clients.values():
+        try:os.killpg(pid,signal.SIGTERM)
+        except ProcessLookupError:pass

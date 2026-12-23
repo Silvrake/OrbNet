@@ -7,12 +7,16 @@
 #ifdef __ANDROID__
 extern bool orb_android_protect_alternate(int fd);
 #endif
-enum { TCP_SLOTS = 32, TCP_RECORD = 4096, TCP_READY = 81, TCP_DATA = 82 };
+enum { TCP_SLOTS = 32, TCP_RECORD = 4096, TCP_READY = 81, TCP_DATA = 82, TCP_OBSERVE = 83 };
 typedef struct {
     orb_sock_t fd;
     bool connecting, ready, direct, responder, confirmed, simultaneous;
     uint64_t opened, rx, heartbeat, stalled;
     uint32_t id;
+    uint64_t observe_until[TCP_SLOTS], observe_next;
+    uint32_t observe_ids[TCP_SLOTS];
+    struct sockaddr_in observations[TCP_SLOTS];
+    bool share_port;
     uint8_t peer_key[32];
     orb_noise_hs_t hs;
     orb_session_t session;
@@ -117,6 +121,10 @@ static bool tcp_prepare(orb_sock_t fd) {
 #endif
 }
 
+static bool tcp_share(orb_sock_t fd) {
+    int one=1;
+    return !setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,(const char *)&one,sizeof(one));
+}
 static bool tcp_pending(void) {
 #ifdef _WIN32
     return WSAGetLastError()==WSAEWOULDBLOCK;
@@ -226,6 +234,8 @@ static bool tcp_handshake(orb_node_t *n, tcp_link *l, const uint8_t *in, size_t 
     return size>0 && tcp_record(l,0,out,size);
 }
 
+#include "tcp_observe.inc"
+
 static bool tcp_receive(orb_node_t *n, tcp_link *l, size_t size, uint64_t now) {
     if (!l->session.established) return tcp_handshake(n,l,l->input+2,size);
     uint8_t type, buf[TCP_RECORD];
@@ -241,6 +251,7 @@ static bool tcp_receive(orb_node_t *n, tcp_link *l, size_t size, uint64_t now) {
         process_bound_packet(n,buf,count,NULL,0,l->peer_key);
         return true;
     }
+    if (type==TCP_OBSERVE) return tcp_observation(n,l,buf,count,now);
     if (type==TCP_READY) {
         if (n->tcp->server) {
             if (count!=4 || get_be32_u(buf)!=l->id) return false;
@@ -387,6 +398,7 @@ static void tcp_step(orb_node_t *n, uint64_t now) {
         orb_sock_t fd=socket(use6?AF_INET6:AF_INET,SOCK_STREAM,IPPROTO_TCP);
         const struct sockaddr *addr=use6?(const void *)&t->addr6:(const void *)&t->addr;
         int length=use6?sizeof(t->addr6):sizeof(t->addr);
+        bool share=fd!=ORB_INVALID_SOCK && !t->server && !use6 && tcp_share(fd);
         if (fd==ORB_INVALID_SOCK || !tcp_prepare(fd) ||
             (t->server ? bind(fd,addr,length) || listen(fd,8) :
                          connect(fd,addr,length) && !tcp_pending())) {
@@ -397,6 +409,7 @@ static void tcp_step(orb_node_t *n, uint64_t now) {
         }
         if (t->server) t->listener=fd;
         else {
+            t->links[0].share_port=share;
             t->links[0].fd=fd;
             t->links[0].connecting=true;
             t->links[0].opened=t->links[0].rx=now;

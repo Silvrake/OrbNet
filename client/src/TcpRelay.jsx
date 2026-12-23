@@ -3,6 +3,14 @@ import { uiText as t } from './language.jsx';
 import { api } from './api.js';
 
 const labels = {
+  observer: "缺少双方可达的新版授权中转",
+  observing: "等待双方确认映射",
+  observed: "已观测映射，等待直连认证",
+  mapInvalid: "映射地址不可用",
+  mapChanged: "映射改变，正在重新协商",
+  mapBind: "无法复用源端口",
+  mapFailed: "映射直连未成功，正在退避",
+
   "capacity":"设备数量已达上限", "remote":"等待对端开启直连", "ready":"已认证直连",
   "manual": "请先关闭另一种中转监听模式",
   "signal": "等待加密信令",
@@ -90,7 +98,7 @@ export default function TcpRelay({ config, online, refresh }) {
             }}/>
         </label>;
       })}
-      <small>{t('桌面直连会临时监听自动分配的端口。自动候选仅含本机接口地址。双方须能连接同一台授权中转。无法保证跨地址转换直连。')}</small>
+      <small>{t('桌面直连会临时监听自动分配的端口。跨私网映射需要双方连接同一台新版授权中转。观测成功不代表直连成功。无法保证跨地址转换直连。')}</small>
       {(c.autoDirect || c.autoRelay || c.autoProvide) && <small role="status">
         {t('已认证直连')} {c.autoConnections || 0} · {t('已连接中转')} {c.autoRelays || 0}
         {c.autoListening && ' · ' + t(labels.listening)}

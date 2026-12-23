@@ -7,7 +7,7 @@ struct tcp_direct {
     uint8_t key[32];
     unsigned local, failures;
     uint64_t stable_after;
-    bool listen, simultaneous;
+    bool listen, simultaneous, observed;
     orb_sock_t listener;
     uint64_t retry, next_hs;
     const char *error;
@@ -75,6 +75,7 @@ const char *orb_tcp_path(const orb_node_t *n,const orb_peer_conn_t *p) {
     const struct tcp_direct *s=auto_stream(n,p);
     if (!s || !p || p->sim_block_direct || (p->direct_verified && !trial_peer(n,p->node_pk)) || !p->sess.established || !s->link.confirmed ||
         memcmp(p->node_pk,s->key,32) || !stream_allowed(n,s)) return NULL;
+    if (s->observed) return "TCP IPv4 (SIM/NAT)";
     if (s->simultaneous) return s->address.ss_family==AF_INET ? "TCP IPv4 (SIM)" : "TCP IPv6 (SIM)";
     return s->address.ss_family==AF_INET ? "TCP IPv4" : "TCP IPv6";
 }

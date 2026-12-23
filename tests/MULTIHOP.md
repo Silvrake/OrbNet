@@ -51,3 +51,15 @@ node tests/tcp_mqtt.cjs build_mingw/tcp_mqtt.exe
 The broker is a separate process from the C client fixture. It binds 127.0.0.1 on an OS-assigned port. Two fresh clients establish TCP direct with their UDP sockets closed. A second group of four independent clients uses a different random network root. The fixture accepts TCP connections without answering the direct handshake to exercise the production timeout. Only one client can initially use the first provider. Once a second provider starts, both clients select it and send encrypted IPv4 echoes. The fixture then grants both access to the first provider and withdraws permission for the second. The test verifies actual forwarding counters before and after switching, then reopens UDP sockets and waits for the normal discovery timers to restore direct UDP. No endpoint is entered or copied between peers. All times are real.
 
 The test uses local interface addresses. Shared loopback with separate ports exercises endpoint isolation. It does not establish public NAT behavior, Android device operation, or simultaneous-open support on Windows. The Linux simultaneous-open fixture is separate.
+
+### TCP mapping regression
+
+Build the tcp_nat_test CMake target on Linux with TUN and unprivileged network namespaces. Set NODE_PATH to the directory containing aedes and NODE to an absolute Linux node executable. From the repository root run the following in Bash.
+
+```sh
+for mode in stable oneway dependent changed offline legacy; do
+  unshare -Urn python3 tests/tcp_nat.py "$HOME/nud-auto/tcp_nat_test" "$NODE" "$mode" || exit 1
+done
+```
+
+For legacy export LEGACY_RELAY pointing to the same harness built against f79c683. The stable case requires SYNs from both translated endpoints and authenticated data. The two translating routers use userspace TUN and real Linux peer stacks. This does not establish public ISP NAT or Windows NAT compatibility.
