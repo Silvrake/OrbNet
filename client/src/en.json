@@ -1,4 +1,7 @@
 {
+  "自动候选仅含本机接口地址": "Only local interface addresses are advertised",
+  "双方须能连接同一台授权中转": "Both peers must be able to reach the same authorized relay",
+  "无法保证跨地址转换直连": "Direct connectivity across NAT is not guaranteed",
   "自动连接": "Automatic connections",
   "自动使用": "Automatically use",
   "提供": "Provide",

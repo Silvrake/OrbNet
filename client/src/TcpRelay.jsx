@@ -69,7 +69,7 @@ export default function TcpRelay({ config, online, refresh }) {
             }}/>
         </label>;
       })}
-      <small>{t('桌面直连会临时监听自动分配的端口')}</small>
+      <small>{t('桌面直连会临时监听自动分配的端口。自动候选仅含本机接口地址。双方须能连接同一台授权中转。无法保证跨地址转换直连。')}</small>
       {(c.autoDirect || c.autoRelay || c.autoProvide) && <small role="status">
         {t('已认证直连')} {c.autoConnections || 0} · {t('已连接中转')} {c.autoRelays || 0}
         {c.autoListening && ' · ' + t(labels.listening)}

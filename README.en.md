@@ -4,7 +4,7 @@
 
 OrbNet connects devices across networks over encrypted peer links. Windows, macOS and Android share a networking core. Applications can keep using the same virtual IPv4 address even when the connection switches to IPv6.
 
-**Choosing a version.** Desktop 2.1.0 and Android 0.9.22 alpha remain the published releases. This tree builds desktop **2.2.2 Test** and Android **0.9.26-alpha** (versionCode 57). Local Windows builds use the Test-local suffix.
+**Choosing a version.** Desktop 2.1.0 and Android 0.9.22 alpha remain the published releases. This tree builds desktop **2.2.3 Test** and Android **0.9.27-alpha** (versionCode 58). Local Windows builds use the Test-local suffix.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [GPL-3.0-only](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Source archive contents](SOURCE_SNAPSHOT.md)
 
@@ -16,7 +16,7 @@ Install the tools below and run the command for your platform from the source ro
 
 | Target | Command | Output relative to the extracted source ZIP |
 | --- | --- | --- |
-| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.2-Test-local-x64.exe` |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.2.3-Test-local-x64.exe` |
 | Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
 | macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
 
@@ -55,7 +55,7 @@ When upgrading a Mac debug build in your home directory, quit it from the menu b
 
 ## Windows test build
 
-**2.2.2 Test** fixes a lingering graph in list view and arranges devices around the local node by end-to-end RTT. It includes UDP recovery, opt-in TCP direct and relay experiments, and automatic UDP relay chains. Verify the matching SHA-256 before installing the unsigned `OrbNet-Setup-2.2.2-Test-x64.exe`. The test server’s `OrbNet-Android-0.9.26-alpha-arm64.apk` uses the published 0.9.22 alpha certificate. Locally signed builds with a different certificate cannot upgrade in place. Back up your identity and settings before changing builds. See the [loopback results and limits](tests/MULTIHOP.md). WAN behavior, native macOS and Android device upgrades remain unverified.
+**2.2.3 Test** is an internal mesh test build. Automatic direct TCP, relay use and relay hosting default to off. Automatic offers contain only local interface addresses. Fallback requires both peers to reach the same authorized TCP relay. Public NAT traversal and Android device VPN operation remain unverified. Verify the matching SHA-256 before installing the unsigned `OrbNet-Setup-2.2.3-Test-x64.exe`. The test server’s `OrbNet-Android-0.9.27-alpha-arm64.apk` uses the published 0.9.22 alpha certificate. Locally signed builds with a different certificate cannot upgrade in place. Back up your identity and settings before changing builds. See the [loopback results and limits](tests/MULTIHOP.md). WAN behavior, native macOS and Android device upgrades remain unverified.
 
 - **Shared public IPs.** Sessions use authenticated identities. Endpoints match on both IP and port. Authenticated IPv4 roaming retires only that peer’s old endpoint candidates. Relayed packets must come from a uniquely identifiable, verified direct relay.
 - **Mapping changes.** A public IP or port change observed by STUN triggers fresh announcements and probes even if the interface address remains unchanged. Recovery backs off per peer from 5 to 160 seconds. Extra STUN refreshes share a budget. One offline peer cannot reset the primary socket.
@@ -133,7 +133,8 @@ In Experiments on desktop and Android, enable **Automatic TCP direct** and **Aut
 - **Direct connections.** Authorized members of the same network exchange 20-second offers through the existing Noise IK encrypted MQTT inbox without an established UDP session. Offers use the first local IPv4 interface and the route-selected IPv6 address with separately allocated TCP ports. Desktop temporarily listens on a specific interface until authentication. Android uses protected outgoing sockets only. Active-only peers and repeated listener failures can trigger a negotiated simultaneous open. Clocks must be close and network and kernel support vary. This makes no firewall changes, scans no ports and never reuses a UDP mapping as a TCP mapping.
 - **Relay.** An authorized desktop provider must enable local relaying and separately confirm **Provide TCP relay and listen automatically**. Clients connect to up to four authorized providers. Encrypted heartbeats report authenticated peers eligible for forwarding under ACL and pair limits. Bandwidth limits still apply. Both endpoints must reach the same relay. A disconnected relay can be replaced by another shared one. An established relayed session waits about 1.5 seconds for automatic direct TCP to stabilize before switching back. Verified direct UDP still takes priority.
 - **Reading status.** Authenticated counts include standby connections. Check the device list and topology for the selected path. SIM indicates simultaneous open. Signaling, candidate, authentication and connection errors affect path availability. Negotiation is limited to 32 peers. Only local interface addresses are advertised. Public TCP mappings are not measured. A reachable provider or a manual endpoint may be necessary across NAT.
-- **Test scope.** On Linux run `cmake -S . -B build && cmake --build build --target tcp_auto_test && build/tcp_auto_test`. Tests use real loopback sockets and encrypted envelopes with local delivery in place of an MQTT broker. The Linux simultaneous-open fixture accelerates the negotiated deadline. Neither listening nor simultaneous open on loopback demonstrates public NAT traversal. WAN NAT and Android device VPN operation remain unverified.
+- **Independent MQTT verification.** Six temporary Windows clients on a loopback broker exercised real encrypted inbox delivery, zero-entry listening direct TCP, handshake timeout, one-sided provider exclusion, bidirectional shared relay traffic, authorization withdrawal and UDP recovery. No production identity, firewall change or network reconfiguration is involved. See [test instructions](tests/MULTIHOP.md).
+- **Socket test scope.** On Linux run `cmake -S . -B build && cmake --build build --target tcp_auto_test && build/tcp_auto_test`. Tests use real loopback sockets and encrypted envelopes with local delivery in place of an MQTT broker. The Linux simultaneous-open fixture accelerates the negotiated deadline. Neither listening nor simultaneous open on loopback demonstrates public NAT traversal. WAN NAT and Android device VPN operation remain unverified.
 
 ## Advanced manual settings for single-hop TCP relay
 
@@ -151,7 +152,7 @@ Each TCP leg uses Noise IK to verify membership, network root key and the `ORB-T
 
 **Released in 2.1.0.** Native clients support IPv4 and IPv6 UDP direct links, candidate refresh and new handshakes after network changes, and single-hop relays. Existing `INTRO` messages assist candidate exchange and hole punching. They do not forward application traffic along a chain of introductions.
 
-**In testing for 2.2.2.** Isolation of peers sharing a public IP, mapping refresh and the Windows alternate port experiment are in the source. See the [Windows test build](#windows-test-build).
+**In testing for 2.2.3.** Isolation of peers sharing a public IP, mapping refresh and the Windows alternate port experiment are in the source. See the [Windows test build](#windows-test-build).
 
 ### Implementation order
 

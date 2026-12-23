@@ -429,7 +429,8 @@ function autoTcpCard(){
  const err=tcpLabels[c.autoError||c.error];
  const issues=(c.autoIssues||[]).map(x=>esc(x.name)+' · '+esc(tcpLabels[x.reason]||x.reason)).join('<br>');
  return card(row('autoDirect',ico('Zap'),'自动 TCP 直连',err||issues||'已认证直连 · '+Number(c.autoConnections||0),toggle(c.autoDirect))+
- row('autoRelay',ico('Zap'),'自动使用 TCP 中转',err||tcpLabels[c.autoRelayError]||'已连接中转 · '+Number(c.autoRelays||0),toggle(c.autoRelay)))+head('高级手动配置');
+ row('autoRelay',ico('Zap'),'自动使用 TCP 中转',err||tcpLabels[c.autoRelayError]||'已连接中转 · '+Number(c.autoRelays||0),toggle(c.autoRelay)))+
+ '<p class="muted">自动候选仅含本机接口地址。双方须能连接同一台授权中转。无法保证跨地址转换直连。</p>'+head('高级手动配置');
 }
 function tcpCard(){
  const c=s.tcpRelay;
@@ -612,7 +613,7 @@ if(a==='settings'){
  const picker='<label class="spread">切换语言<select onchange="Orb.action(&quot;language&quot;,this.value)">'+
   [['auto','跟随系统'],['zh','&#31616;&#20307;&#20013;&#25991;'],['en','English']].map(([v,label])=>
   '<option value="'+v+'"'+(v===choice?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
- return sheet('设置',picker+vpn()+row('tab3',ico('Orbit'),'OrbNet 组网','设备与连接')+row('tab4',ico('Zap'),'Clash','浏览器代理')+row('cacheInfo',ico('FolderOpen'),'缓存管理','缩略图、网页资源与播放预读')+'<small>OrbNet Android 0.9.26 α</small>');
+ return sheet('设置',picker+vpn()+row('tab3',ico('Orbit'),'OrbNet 组网','设备与连接')+row('tab4',ico('Zap'),'Clash','浏览器代理')+row('cacheInfo',ico('FolderOpen'),'缓存管理','缩略图、网页资源与播放预读')+'<small>OrbNet Android 0.9.27 α</small>');
 }
 if(a==='vpn'){
 if(s.running)return note('请先断开组网再修改范围');
