@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
       page.setDefaultTimeout(3500);
       const key = 'ab'.repeat(32);
       const calls = [];
-      const tcpRelay = { trial:{},autoIssues:[{name:'B',reason:'observed'}],autoDirect:false,autoRelay:false,autoProvide:false,mode:'off',state:'off',direct:{mode:'off',peers:[{key,name:'B'}]},canListen:true,relays:[{key,name:'B',vip:'10.0.0.2'}] };
+      const tcpRelay = { trial:{},autoIssues:[{name:'B',reason:'observed'},{name:'C',reason:'stunDown'},{name:'D',reason:'mapAuth'}],autoDirect:false,autoRelay:false,autoProvide:false,mode:'off',state:'off',direct:{mode:'off',peers:[{key,name:'B'}]},canListen:true,relays:[{key,name:'B',vip:'10.0.0.2'}] };
       await page.route('http://127.0.0.1:41642/**', async route => {
         const req = route.request();
         if (req.method()==='POST') {
@@ -29,6 +29,8 @@ const assert = require('node:assert/strict');
       await page.goto('http://127.0.0.1:41650/index.html?lang='+lang);
       await page.locator('.nav-item').filter({hasText:lang==='zh'?'实验功能':/Exper/i}).click();
       const card=page.locator('section').filter({hasText:'TCP'});
+      await page.getByText(/TCP STUN service unavailable|TCP STUN 服务不可用/).first().waitFor({timeout:5000});
+      await page.getByText(/TCP hole punching connected but authentication failed|打洞已连接但身份认证失败/).first().waitFor({timeout:5000});
       await page.getByText(/Mapping observed[,，] *awaiting direct authentication|已观测映射，等待直连认证/i).first().waitFor({timeout:5000});
       await card.locator('select[aria-label]').selectOption(key);
       await card.getByText(lang==='zh'?'开始测试':'Start test',{exact:true}).click();

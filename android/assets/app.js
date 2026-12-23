@@ -398,6 +398,10 @@ function ftp(){if(inLibrary&&library)return collection();return appTop('FTP 文�
 card(row('exit',ico('Server'),'已连接 · 断开',esc(files.path||'/')))+ftpTools()+(head('远程目录','refresh','刷新')+card(row('up',ico('ArrowUp'),'上级目录','返回')+files.items.map(f=>row((f.dir?'folder':'file')+f.id,thumbIcon(f,ico(f.dir?'Folder':'Download')),esc(f.name),f.dir?'文件夹':(f.size/1048576).toFixed(2)+' MB')).join(''))+'<small>最多显示 1000 项</small>'+bookmarks()))}
 function vpn(){return row('vpn',ico('Smartphone','#537392','#edf3fa'),'整机 VPN',s.vpn?'虚拟网段对所有应用生效':'关闭 · 仅 OrbNet 内部使用',toggle(s.vpn))}
 const tcpLabels={
+  stunWait: "正在查询 TCP STUN 服务",
+  stunDown: "TCP STUN 服务不可用或响应无效",
+  stunPeer: "等待对方的 TCP 映射",
+  mapAuth: "打洞已连接但身份认证失败",
   observer: "缺少双方可达的新版授权中转",
   observing: "等待双方确认映射",
   observed: "已观测映射，等待直连认证",
@@ -448,7 +452,7 @@ function autoTcpCard(){
  const issues=(c.autoIssues||[]).map(x=>esc(x.name)+' · '+esc(tcpLabels[x.reason]||x.reason)).join('<br>');
  return tcpTrialCard(c)+card(row('autoDirect',ico('Zap'),'自动 TCP 直连',err||issues||'已认证直连 · '+Number(c.autoConnections||0),toggle(c.autoDirect))+
  row('autoRelay',ico('Zap'),'自动使用 TCP 中转',err||tcpLabels[c.autoRelayError]||'已连接中转 · '+Number(c.autoRelays||0),toggle(c.autoRelay)))+
- '<p class="muted">跨私网映射需要双方连接同一台新版授权中转。观测成功不代表直连成功。无法保证跨地址转换直连。</p>'+head('高级手动配置');
+ '<p class="muted">无共同中转时将向外部 TCP STUN 服务查询映射。观测成功不代表直连成功。无法保证跨地址转换直连。</p>'+head('高级手动配置');
 }
 function tcpCard(){
  const c=s.tcpRelay;
@@ -631,7 +635,7 @@ if(a==='settings'){
  const picker='<label class="spread">切换语言<select onchange="Orb.action(&quot;language&quot;,this.value)">'+
   [['auto','跟随系统'],['zh','&#31616;&#20307;&#20013;&#25991;'],['en','English']].map(([v,label])=>
   '<option value="'+v+'"'+(v===choice?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
- return sheet('设置',picker+vpn()+row('tab3',ico('Orbit'),'OrbNet 组网','设备与连接')+row('tab4',ico('Zap'),'Clash','浏览器代理')+row('cacheInfo',ico('FolderOpen'),'缓存管理','缩略图、网页资源与播放预读')+'<small>OrbNet Android 0.9.29 α</small>');
+ return sheet('设置',picker+vpn()+row('tab3',ico('Orbit'),'OrbNet 组网','设备与连接')+row('tab4',ico('Zap'),'Clash','浏览器代理')+row('cacheInfo',ico('FolderOpen'),'缓存管理','缩略图、网页资源与播放预读')+'<small>OrbNet Android 0.9.30 α</small>');
 }
 if(a==='vpn'){
 if(s.running)return note('请先断开组网再修改范围');

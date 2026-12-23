@@ -57,9 +57,11 @@ The test uses local interface addresses. Shared loopback with separate ports exe
 Build the tcp_nat_test CMake target on Linux with TUN and unprivileged network namespaces. Set NODE_PATH to the directory containing aedes and NODE to an absolute Linux node executable. From the repository root run the following in Bash.
 
 ```sh
-for mode in stable oneway dependent changed offline legacy; do
+for mode in stun forced invalid stable oneway dependent changed offline legacy; do
   unshare -Urn python3 tests/tcp_nat.py "$HOME/nud-auto/tcp_nat_test" "$NODE" "$mode" || exit 1
 done
 ```
+
+The stun case uses a fragmented TCP Binding response without a relay. The invalid case changes the transaction ID and requires zero peer SYNs. On Windows set ORB_TEST_PUBLIC_BINDING=1 only for an opt-in public Binding and port reuse check in tcp_observe.
 
 For legacy export LEGACY_RELAY pointing to the same harness built against f79c683. The stable case requires SYNs from both translated endpoints and authenticated data. The two translating routers use userspace TUN and real Linux peer stacks. This does not establish public ISP NAT or Windows NAT compatibility.

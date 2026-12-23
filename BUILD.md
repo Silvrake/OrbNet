@@ -13,7 +13,7 @@ bash build.sh windows
 python3 tools/check-build.py windows
 ```
 
-产物为 release/OrbNet-Setup-2.2.5-Test-local-x64.exe 和 release/app。脚本重建本地输出，使用 npm ci 和 go.sum，校验下载的 Wintun 0.14.1 amd64、Mihomo v1.19.35 amd64-compatible 和 DB-IP 数据。运行时需要 Windows x64、管理员权限和 Edge WebView2，打包不需要证书。此命令不安装产品，也不运行网络测试。需验证 NSIS 内部文件时用 7z l 查看安装包。Windows 回环测试另见 tests/overlay_candidates.c、tests/alternate_ipv4.c 的编译说明。
+产物为 release/OrbNet-Setup-2.2.6-Test-local-x64.exe 和 release/app。脚本重建本地输出，使用 npm ci 和 go.sum，校验下载的 Wintun 0.14.1 amd64、Mihomo v1.19.35 amd64-compatible 和 DB-IP 数据。运行时需要 Windows x64、管理员权限和 Edge WebView2，打包不需要证书。此命令不安装产品，也不运行网络测试。需验证 NSIS 内部文件时用 7z l 查看安装包。Windows 回环测试另见 tests/overlay_candidates.c、tests/alternate_ipv4.c 的编译说明。
 
 ## Android ARM64
 
@@ -25,7 +25,7 @@ bash build.sh android
 python3 tools/check-build.py android
 ```
 
-非标准布局可指定 ANDROID_NDK_HOME、ANDROID_JAR、BUILD_TOOLS（目录）。只需预装一次工具链。产物 release/android/OrbNet-Android-arm64-debug.apk 按清单为 0.9.29-alpha（versionCode 60），最低 Android 8。构建在 ~/.local/share/orbnet-dev 创建随机本地调试口令及 PKCS12 密钥，后续沿用，勿提交或发布。不同签名不能覆盖升级。APK 包含真实 JNI 解码器、组网库及页面，使用 apksigner 验证。Spider 支持项目调用的初始化、首页、分类、搜索、详情及播放，插件自带实现；依赖额外宿主 API 的插件需要适配。仅加载自行审核的可信插件。
+非标准布局可指定 ANDROID_NDK_HOME、ANDROID_JAR、BUILD_TOOLS（目录）。只需预装一次工具链。产物 release/android/OrbNet-Android-arm64-debug.apk 按清单为 0.9.30-alpha（versionCode 61），最低 Android 8。构建在 ~/.local/share/orbnet-dev 创建随机本地调试口令及 PKCS12 密钥，后续沿用，勿提交或发布。不同签名不能覆盖升级。APK 包含真实 JNI 解码器、组网库及页面，使用 apksigner 验证。Spider 支持项目调用的初始化、首页、分类、搜索、详情及播放，插件自带实现；依赖额外宿主 API 的插件需要适配。仅加载自行审核的可信插件。
 
 [Java 下载清单](android/deps.sh)固定 Maven Central 和 Google Maven 文件及 SHA-256。[FFmpeg 8.1.4](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz)由 [ffmpeg.sh](android/ffmpeg.sh) 校验后从源码构建，默认并行 10，可设置 JOBS。Java 包使用 ~/.cache/orbnet-android。首次构建需等待 NDK 编译。修改 FFmpeg 时参照[重链接说明](android/FFmpeg-NOTICE.txt)。
 

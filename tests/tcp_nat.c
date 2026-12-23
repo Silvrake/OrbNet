@@ -26,6 +26,17 @@ int main(int argc,char **argv) {
         n->auto_provide=n->local_relay_on=n->state.members[0].relay_on=true;
         orb_relay_init(&n->relay_engine,true,20,4);
     } else n->auto_direct=n->auto_relay=true;
+    if (!strcmp(argv[3],"forced") && me==0) {
+        n->auto_direct=n->auto_relay=false;
+        char hex[65];
+        orb_hex_encode(n->peers->node_pk,32,hex);
+        cJSON *req=cJSON_CreateObject();
+        cJSON_AddBoolToObject(req,"trial",true);
+        cJSON_AddBoolToObject(req,"consent",true);
+        cJSON_AddStringToObject(req,"key",hex);
+        assert(!trial_set(n,req));
+        cJSON_Delete(req);
+    }
     char broker[1][96]={"198.51.100.10:1883"};
     orb_rdv_init(&n->rdv,&n->node_kp,broker,1,on_rdv_inbox,on_rdv_pair,on_rdv_state,n);
     n->rdv_started=true;
@@ -65,14 +76,15 @@ int main(int argc,char **argv) {
                 if (!strcmp(argv[3],"dependent") || !strcmp(argv[3],"legacy") || !strcmp(argv[3],"offline")) return 4;
                 assert(p && p->s && p->s->link.confirmed);
                 if (!strcmp(argv[3],"changed")) assert(changed && p->mapped);
+                if (!strcmp(argv[3],"stun") || !strcmp(argv[3],"forced")) assert(!tcp_route(n,n->peers) && p->via==UINT32_MAX && p->mapped && p->s->simultaneous);
                 if (!strcmp(argv[3],"stable")) assert(p->mapped && p->s->simultaneous);
                 if (!done) { echo(n,n->peers); done=now; }
                 if (!n->virt_echo_replies_rx && now>done+1000 && now%100==0) echo(n,n->peers);
             }
             if (!strcmp(argv[3],"dependent") && seen && failed && tcp_route(n,n->peers) && now>start+24000) return 0;
             if (!strcmp(argv[3],"legacy") && !seen && p && p->error &&
-                !strcmp(p->error,"observer") && tcp_route(n,n->peers) && now>start+13000) return 0;
-            if (!strcmp(argv[3],"offline") && !seen && p && p->error && !strcmp(p->error,"observer") && now>start+13000) return 0;
+                !strcmp(p->error,"stunDown") && tcp_route(n,n->peers) && now>start+13000) return 0;
+            if ((!strcmp(argv[3],"offline") || !strcmp(argv[3],"invalid")) && !seen && p && p->error && !strcmp(p->error,"stunDown") && now>start+13000) return 0;
         }
         usleep(1500);
     }

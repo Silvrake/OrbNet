@@ -4,7 +4,7 @@ routers with per-destination inbound filters. No host route or firewall edits.""
 import array,ctypes,fcntl,os,select,socket,struct,subprocess,sys,time
 
 exe,node,mode=sys.argv[1:]
-assert mode in ('stable','dependent','offline','oneway','changed','legacy')
+assert mode in ('stable','dependent','offline','oneway','changed','legacy','forced','stun','invalid')
 assert len(socket.if_nameindex())==1 and socket.if_nameindex()[0][1]=='lo'
 ips=['10.1.0.2','10.2.0.2','198.51.100.10']
 if mode=='oneway': ips[1]='203.0.113.20'
@@ -28,9 +28,24 @@ def spawn(i):
         socket.send_fds(child,[b'x'],[fd])
         child.close()
         os.environ['ORB_ISOLATED_TUN']='1'
+        os.environ['ORBNET_TCP_STUN']='198.51.100.10:3478'
         if i==2:
             subprocess.Popen([node,'-e',"""const a=require("aedes")();require("net").createServer(a.handle).listen(1883,"198.51.100.10")"""])
             time.sleep(.7)
+            if mode in ('forced','stun','invalid'):
+                import threading
+                def serve(conn,peer):
+                    with conn:
+                        while True:
+                            q=conn.recv(20,socket.MSG_WAITALL)
+                            if not q:return
+                            assert q[:8]==bytes.fromhex('000100002112a442')
+                            value=struct.pack('!HHI',1,peer[1]^0x2112,int.from_bytes(socket.inet_aton(peer[0]),'big')^0x2112a442)
+                            r=bytes.fromhex('0101000c')+q[4:20]+bytes.fromhex('00200008')+value
+                            if mode=='invalid':r=r[:9]+bytes([r[9]^1])+r[10:]
+                            conn.sendall(r[:7]);time.sleep(.03);conn.sendall(r[7:])
+                with socket.create_server((ips[2],3478)) as s:
+                    while True:threading.Thread(target=serve,args=s.accept(),daemon=True).start()
             if mode=='offline': time.sleep(45);os._exit(0)
         binary=os.environ["LEGACY_RELAY"] if i==2 and mode=="legacy" else exe
         result=subprocess.run([binary,str(i),ips[i],mode],input=secret)
@@ -86,8 +101,8 @@ try:
                 pid,status=os.waitpid(clients[i],os.WNOHANG)
                 if pid:results[i]=status
     assert results=={0:0,1:0},results
-    if mode in ('stable','dependent','changed'):assert syns=={0,1}
-    if mode in ('offline','legacy'):assert not syns
+    if mode in ('stable','dependent','changed','forced','stun'):assert syns=={0,1}
+    if mode in ('offline','legacy','invalid'):assert not syns
     print('PASS',mode,'two isolated peer stacks, TCP SYN sources',len(syns),flush=True)
 finally:
     import signal

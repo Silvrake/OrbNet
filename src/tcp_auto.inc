@@ -1,5 +1,6 @@
 /* Only the authenticated rendezvous inbox may create offers. No UDP port
  * is reused. A slot belongs to one full public key, never an IP address. */
+#include "tcp_stun.inc"
 enum { AUTO_PEERS=32, AUTO_LEASE=20000 };
 typedef struct {
     uint8_t key[32];
@@ -8,7 +9,10 @@ typedef struct {
     bool direct, accept, v4, v6, aware, sees4, sees6, witness, mapped;
     uint64_t next_observe, map_valid;
     uint32_t via, offered_via;
-    struct sockaddr_in source, target;
+    struct sockaddr_in source, target, remote_map;
+    tcp_binding binding;
+    bool stun;
+    uint64_t remote_valid;
     const char *error;
     char ip[46];
     unsigned port;
@@ -45,6 +49,7 @@ static struct tcp_direct *auto_stream(const orb_node_t *n,const orb_peer_conn_t 
 }
 
 static void auto_close_stream(auto_peer *p) {
+    binding_close(&p->binding);
     stream_reset(p->s);
     free(p->s);
     p->s=NULL;
@@ -185,6 +190,16 @@ static void auto_receive(orb_node_t *n,const uint8_t *key,uint64_t ts,const cJSO
     p->aware=cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(j,"seen4"));
     p->sees4=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"seen4"));
     p->sees6=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"seen6"));
+    p->stun=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"stun"));
+    const char *map=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j,"mapped4"));
+    unsigned mp=auto_port(j,"mappedPort");
+    p->remote_valid=0;
+    if (p->stun && map && mp && ts+10000>now && auto_address(n,map,AF_INET) &&
+        inet_pton(AF_INET,map,&p->remote_map.sin_addr)==1) {
+        p->remote_map.sin_family=AF_INET;
+        p->remote_map.sin_port=htons(mp);
+        p->remote_valid=ts+10000;
+    }
     p->witness=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"observe"));
     p->direct=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"direct"));
     p->accept=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"accept"));
@@ -263,6 +278,14 @@ static void auto_publish(orb_node_t *n,auto_peer *p,uint64_t now) {
     }
     if (((n->auto_direct || trial_peer(n,p->key)) && n->state.settings.allow_direct) || n->auto_server) cJSON_AddStringToObject(j,"v4",v4);
     if (((n->auto_direct || trial_peer(n,p->key)) && n->state.settings.allow_direct) || n->auto_server) cJSON_AddStringToObject(j,"v6",v6);
+    if ((n->auto_direct || trial_peer(n,p->key)) && n->state.settings.allow_direct) {
+        cJSON_AddBoolToObject(j,"stun",true);
+        char addr[16];
+        if (p->binding.valid>now && inet_ntop(AF_INET,&p->binding.external.sin_addr,addr,sizeof(addr))) {
+            cJSON_AddStringToObject(j,"mapped4",addr);
+            cJSON_AddNumberToObject(j,"mappedPort",ntohs(p->binding.external.sin_port));
+        }
+    }
     if (p->mapped && p->start>now) {
         cJSON_AddNumberToObject(j,"via",p->via);
         cJSON_AddNumberToObject(j,"at",(double)p->start);
@@ -292,13 +315,43 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
     struct tcp_relay *t=tcp_choice(n,pc);
     auto_peer *provider=t?auto_slot(n,t->key,false):NULL;
     tcp_link *l=t?t->links:NULL;
-    struct sockaddr_in local;
+    struct sockaddr_in local,target;
+    uint32_t via,server;
+    uint64_t expires;
     if (!provider || !provider->witness || provider->last+AUTO_LEASE<now ||
         !l->share_port || !observed_endpoint(l->fd,&local,true)) {
-        if (p->mapped) auto_close_stream(p);
-        p->error="observer";
-        return false;
-    }
+        if (!p->stun || n->loopback_test_mode) {
+            auto_close_stream(p);
+            p->error="observer";
+            return false;
+        }
+        bool changed=false;
+        if (now<p->retry) return false;
+        if (!binding_step(&p->binding,now,&p->error,&changed)) {
+            if (p->mapped) auto_close_stream(p);
+            return false;
+        }
+        if (changed) {
+            p->publish=0;
+            if (p->mapped) {
+                auto_close_stream(p);
+                p->error="mapChanged";
+                p->retry=now+1500;
+                return false;
+            }
+        }
+        if (p->remote_valid<=now) {
+            if (p->mapped) auto_close_stream(p);
+            p->error="stunPeer";
+            return false;
+        }
+        local=p->binding.local;
+        target=p->remote_map;
+        via=UINT32_MAX;
+        server=p->binding.server.sin_addr.s_addr;
+        expires=p->binding.valid<p->remote_valid?p->binding.valid:p->remote_valid;
+    } else {
+    binding_close(&p->binding);
     int i=observe_index(l,pc->node_id4,now,false);
     if (now>=p->next_observe && now>=l->observe_next) {
         if (i<0) i=observe_index(l,pc->node_id4,now,true);
@@ -312,12 +365,16 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
         p->error="observing";
         return false;
     }
-    struct sockaddr_in target=l->observations[i];
+    target=l->observations[i];
+    via=l->id;
+    expires=l->observe_until[i];
+    server=t->addr.sin_addr.s_addr;
+    }
     char ip[16];
     uint32_t h=ntohl(target.sin_addr.s_addr);
     if (!inet_ntop(AF_INET,&target.sin_addr,ip,sizeof(ip)) || !auto_address(n,ip,AF_INET) ||
         ntohs(target.sin_port)<1024 || h>>24==10 || h>>20==0xac1 || h>>16==0xc0a8 ||
-        h>>22==0x191 || target.sin_addr.s_addr==t->addr.sin_addr.s_addr) {
+        h>>22==0x191 || target.sin_addr.s_addr==server) {
         if (p->mapped) auto_close_stream(p);
         p->error="mapInvalid";
         return false;
@@ -331,17 +388,17 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
         p->error="mapInvalid";
         return false;
     }
-    if (p->mapped && (p->via!=l->id || !orb_sockaddr_equal(&p->source,&local) ||
+    if (p->mapped && (p->via!=via || !orb_sockaddr_equal(&p->source,&local) ||
          !orb_sockaddr_equal(&p->target,&target))) {
         auto_close_stream(p);
         p->error="mapChanged";
         p->retry=now+1500;
     }
-    p->map_valid=l->observe_until[i];
+    p->map_valid=expires;
     if (p->mapped) return true;
     if (now<p->retry) return false;
     bool leader=auto_leader(n,p);
-    if (!leader && (p->offered_via!=l->id || p->remote_start<=now+200)) {
+    if (!leader && (p->offered_via!=via || p->remote_start<=now+200)) {
         p->error="observed";
         return false;
     }
@@ -362,7 +419,7 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
     p->mapped=true;
     p->source=local;
     p->target=target;
-    p->via=l->id;
+    p->via=via;
     p->start=leader?now+5000:p->remote_start;
     p->rotate=p->start+7000;
     p->publish=0;
@@ -374,7 +431,7 @@ static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t n
     if ((!n->auto_direct && !trial_peer(n,p->key)) || !p->direct || !alternate_allowed(n,pc) ||
         (n->stream && !memcmp(p->key,n->stream->key,32)) ||
         (now>p->last+AUTO_LEASE && !(p->s && p->s->link.confirmed))) {
-        if (p->s) auto_close_stream(p);
+        if (p->s || p->binding.active) auto_close_stream(p);
         return;
     }
     bool remote_ok=(p->v4 && n->direct.lan_count) || (p->v6 && !IN6_IS_ADDR_UNSPECIFIED(&n->direct.local6.sin6_addr));
@@ -387,6 +444,7 @@ static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t n
     if ((!p->s || p->mapped) && (needs_map || p->mapped || p->offered_via)) {
         if (!mapped_drive(n,p,pc,now)) return;
     }
+    if (!p->mapped && p->binding.active) binding_close(&p->binding);
     if (p->start && !p->s && now>p->start+1000) p->start=0;
     if (now<p->retry) return;
     bool leader=auto_leader(n,p);
@@ -463,13 +521,14 @@ static void auto_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t n
             tcp_close(s->listener);
             s->listener=ORB_INVALID_SOCK;
         }
+        binding_close(&p->binding);
         p->error=NULL;
         if (now-s->link.opened>5000) p->failures=0;
         return;
     }
     if (!s->error && now<p->rotate) return;
 retry:
-    p->error=p->mapped?"mapFailed":p->s->error?p->s->error:"connect";
+    p->error=p->mapped?(p->s->error && !strcmp(p->s->error,"handshake")?"mapAuth":"mapFailed"):p->s->error?p->s->error:"connect";
     auto_close_stream(p);
     p->round++;
     p->retry=now+(1000u<<p->failures);

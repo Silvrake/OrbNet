@@ -52,6 +52,19 @@ int main(void) {
 #ifdef _WIN32
     WSADATA w; assert(!WSAStartup(MAKEWORD(2,2),&w));
     windows_sim();
+    if (getenv("ORB_TEST_PUBLIC_BINDING")) {
+        tcp_binding b={0};
+        const char *why=NULL;
+        bool changed=false;
+        uint64_t deadline=orb_now_ms()+12000;
+        while (!binding_step(&b,orb_now_ms(),&why,&changed) && orb_now_ms()<deadline) Sleep(10);
+        assert(changed && b.valid>orb_now_ms());
+        SOCKET reuse=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+        assert(tcp_share(reuse) && !bind(reuse,(void *)&b.local,sizeof(b.local)));
+        tcp_close(reuse);
+        binding_close(&b);
+        puts("PASS public TCP Binding and same source bind");
+    }
 #endif
     orb_node_t *a=fresh(),*b=fresh();
     member(a,b->node_kp.pk);
