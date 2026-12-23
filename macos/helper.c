@@ -69,6 +69,8 @@ static void serve(int channel) {
     snprintf(mtu,sizeof mtu,"%u",r.mtu);
     if (!run((char *[]){"/sbin/ifconfig",name,"inet",addr,addr,"netmask","255.255.255.255","mtu",mtu,"up",NULL}) ||
         pass_fd(channel,fd)<0) goto done;
+    struct timeval idle={0,0};
+    if (setsockopt(channel,SOL_SOCKET,SO_RCVTIMEO,&idle,sizeof idle)) goto done;
     while (recv(channel,&r,sizeof r,MSG_WAITALL)==sizeof r) {
         char ok=0;
         if (allowed(r,0,name)) {
@@ -90,16 +92,56 @@ static void shutdown_server(int sig) {
     _exit(0);
 }
 
-int main(void) {
-    const char *id=getenv("SUDO_UID");
-    if (geteuid() || !id || atoi(id)<=0) return 2;
-    uid_t uid=(uid_t)atoi(id);
+
+#include <Security/Security.h>
+#include <mach/message.h>
+
+static int trusted(int client, SecRequirementRef requirement) {
+    audit_token_t token;
+    socklen_t size=sizeof token;
+    if (getsockopt(client,SOL_LOCAL,LOCAL_PEERTOKEN,&token,&size) || size!=sizeof token) return 0;
+    CFDataRef data=CFDataCreate(NULL,(const UInt8 *)&token,sizeof token);
+    const void *keys[]={kSecGuestAttributeAudit}, *values[]={data};
+    CFDictionaryRef attrs=CFDictionaryCreate(NULL,keys,values,1,NULL,NULL);
+    SecCodeRef code=NULL;
+    int ok=SecCodeCopyGuestWithAttributes(NULL,attrs,kSecCSDefaultFlags,&code)==errSecSuccess &&
+        SecCodeCheckValidity(code,kSecCSStrictValidate,requirement)==errSecSuccess;
+    if (code) CFRelease(code);
+    CFRelease(attrs);
+    CFRelease(data);
+    return ok;
+}
+
+int main(int argc,char **argv) {
+    if (argc==2 && !strcmp(argv[1],"--selftest")) {
+        struct request r={.mtu=1280,.prefix=16};
+        r.addr.s_addr=inet_addr("192.168.1.1");
+        if (allowed(r,1,"")) return 1;
+        r.addr.s_addr=inet_addr("100.96.0.1");
+        r.mtu=1501;
+        if (allowed(r,1,"")) return 1;
+        r.mtu=0; r.prefix=24;
+        if (allowed(r,0,"")) return 1;
+        r.addr.s_addr=inet_addr("10.0.16.1");
+        return allowed(r,0,"");
+    }
+    if (geteuid() || argc!=3 || !atoi(argv[1]) || strlen(argv[2])!=40 ||
+        strspn(argv[2],"0123456789abcdef")!=40) return 2;
+    uid_t uid=(uid_t)atoi(argv[1]);
+    CFStringRef rule=CFStringCreateWithFormat(NULL,NULL,CFSTR("cdhash H\"%s\""),argv[2]);
+    SecRequirementRef requirement=NULL;
+    if (SecRequirementCreateWithString(rule,0,&requirement)!=errSecSuccess) return 2;
+    CFRelease(rule);
     struct sockaddr_un sa=endpoint(uid);
     signal(SIGPIPE,SIG_IGN);
     umask(077);
     int server=socket(AF_UNIX,SOCK_STREAM,0);
     if (server<0) return 3;
     fcntl(server,F_SETFD,FD_CLOEXEC);
+    struct stat st;
+    if (!lstat(sa.sun_path,&st)) {
+        if (!S_ISSOCK(st.st_mode) || st.st_uid!=uid || unlink(sa.sun_path)) return 4;
+    }
     if (bind(server,(struct sockaddr *)&sa,sizeof sa) ||
         chown(sa.sun_path,uid,(gid_t)-1) || chmod(sa.sun_path,0600) || listen(server,1)) {
         perror("helper socket");
@@ -113,7 +155,11 @@ int main(void) {
         int client=accept(server,NULL,NULL);
         if (client<0) break;
         fcntl(client,F_SETFD,FD_CLOEXEC);
-        if (peer_is(client,uid)) serve(client);
+        struct timeval limit={5,0};
+        setsockopt(client,SOL_SOCKET,SO_RCVTIMEO,&limit,sizeof limit);
+        struct stat console;
+        if (peer_is(client,uid) && !stat("/dev/console",&console) &&
+            console.st_uid==uid && trusted(client,requirement)) serve(client);
         close(client);
     }
     unlink(sa.sun_path);

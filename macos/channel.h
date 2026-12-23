@@ -19,7 +19,7 @@ static struct sockaddr_un endpoint(uid_t uid) {
     struct sockaddr_un sa = {0};
     sa.sun_family = AF_UNIX;
     sa.sun_len = sizeof sa;
-    snprintf(sa.sun_path,sizeof sa.sun_path,"/var/run/orbnet-%u.sock",(unsigned)uid);
+    snprintf(sa.sun_path,sizeof sa.sun_path,"/var/run/orbnet-v2-%u.sock",(unsigned)uid);
     return sa;
 }
 
