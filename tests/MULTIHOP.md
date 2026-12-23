@@ -37,3 +37,17 @@ The tests use simulated failures and timer adjustments. They do not measure WAN 
 The download builds use a fresh Windows x64 daemon, Go NAT DLL, desktop shell, web assets and NSIS installer. The installer retains the existing application ID and install directory and is unsigned. The ARM64 APK uses package `net.orbnet.mobile`, versionCode 57 and the 0.9.22 alpha certificate (SHA-256 `76a1bb082854dddf1d18a3c2ea34f15ea218886f38c8ef2b7fcb7de9edd76b1b`). The local development signing script uses a machine-specific key. A local 0.9.23-alpha build with another signer cannot be upgraded in place with the download APK.
 
 Validate versions, certificate fingerprints and packaged payloads before distribution. Package inspection does not test a live upgrade. No client should be restarted during these checks. The macOS version resource is updated for the same source tree. A macOS installer requires a reachable native build host.
+
+## 2.2.3 Test and Android 0.9.27-alpha (58)
+
+Build `tests/tcp_mqtt.c` on Windows with the MinGW command above, or use the Linux CMake target `tcp_mqtt_test`. Launch the test binary through `tests/tcp_mqtt.cjs` with Aedes 0.51.3 installed in an isolated prefix. For example, run these commands from the source root on Windows after compiling the test as `build_mingw/tcp_mqtt.exe`.
+
+```powershell
+npm.cmd install --prefix build_mingw/broker --ignore-scripts --no-audit --no-fund aedes@0.51.3
+$env:NODE_PATH=(Resolve-Path build_mingw/broker/node_modules).Path
+node tests/tcp_mqtt.cjs build_mingw/tcp_mqtt.exe
+```
+
+The broker is a separate process from the C client fixture. It binds 127.0.0.1 on an OS-assigned port. Two fresh clients establish TCP direct with their UDP sockets closed. A second group of four independent clients uses a different random network root. The fixture accepts TCP connections without answering the direct handshake to exercise the production timeout. Only one client can initially use the first provider. Once a second provider starts, both clients select it and send encrypted IPv4 echoes. The fixture then grants both access to the first provider and withdraws permission for the second. The test verifies actual forwarding counters before and after switching, then reopens UDP sockets and waits for the normal discovery timers to restore direct UDP. No endpoint is entered or copied between peers. All times are real.
+
+The test uses local interface addresses. Shared loopback with separate ports exercises endpoint isolation. It does not establish public NAT behavior, Android device operation, or simultaneous-open support on Windows. The Linux simultaneous-open fixture is separate.
