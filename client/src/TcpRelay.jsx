@@ -3,6 +3,8 @@ import { uiText as t } from './language.jsx';
 import { api } from './api.js';
 
 const labels = {
+  "manual": "请先关闭另一种中转监听模式",
+  "signal": "等待加密信令",
   "off": "已关闭",
   "starting": "正在启动监听",
   "listening": "正在监听",
@@ -38,10 +40,10 @@ export default function TcpRelay({ config, online, refresh }) {
     setDraft(enabled ? { mode, ip: c.ip || '', port: c.port || '', key: c.key || '' } : null);
   };
   const apply = async request => {
-    if (request.mode !== 'off' && !tcpValid(request.ip, request.port)) return setError('invalid');
+    if (!request.automatic && request.mode !== 'off' && !tcpValid(request.ip, request.port)) return setError('invalid');
     setBusy(true);
     try {
-      const res = await api.setTcpRelay({ ...request, port: Number(request.port || 0) });
+      const res = await api.setTcpRelay(request.automatic ? request : { ...request, port: Number(request.port || 0) });
       if (!res.ok) return setError(res.error || 'save');
       setDraft(null);
       setError('');
@@ -52,6 +54,31 @@ export default function TcpRelay({ config, online, refresh }) {
   const field = name => ({ value: draft[name], disabled: locked,
     onChange: e => setDraft({ ...draft, [name]: e.target.value }) });
   return <section className="card" style={{ padding: 22, marginTop: 16, display: 'grid', gap: 14 }}>
+    {typeof c.autoDirect === 'boolean' && <>
+      <strong>{t('自动连接')}</strong>
+      {['direct','relay','provide'].map((key,i) => {
+        const enabled = [c.autoDirect,c.autoRelay,c.autoProvide][i];
+        if (i === 2 && !enabled && !c.canListen) return null;
+        const title = [t('自动 TCP 直连'),t('自动使用 TCP 中转'),t('提供 TCP 中转并自动监听')][i];
+        return <label key={key} style={{display:'flex',justifyContent:'space-between'}}>
+          {title}
+          <input className="status-switch" type="checkbox" role="switch" checked={!!enabled}
+            disabled={i === 0 ? !online || busy : locked} onChange={() => {
+              if (i === 2 && !enabled && !window.confirm(t('允许已授权成员通过本机监听端口中转流量？'))) return;
+              apply({automatic:key,enabled:!enabled,consent:i===2 && !enabled});
+            }}/>
+        </label>;
+      })}
+      <small>{t('桌面直连会临时监听自动分配的端口')}</small>
+      {(c.autoDirect || c.autoRelay || c.autoProvide) && <small role="status">
+        {t('已认证直连')} {c.autoConnections || 0} · {t('已连接中转')} {c.autoRelays || 0}
+        {c.autoListening && ' · ' + t(labels.listening)}
+        {c.autoRelayError && ' · ' + t(labels[c.autoRelayError] || c.autoRelayError)}
+        {c.autoError && ' · ' + t(labels[c.autoError] || c.autoError)}
+      </small>}
+      {c.autoIssues?.map((issue,i)=><small key={i}>{issue.name} · {t(labels[issue.reason] || issue.reason)}</small>)}
+      <strong>{t('高级手动配置')}</strong>
+    </>}
     {c.direct && <Direct config={c.direct} locked={!online || busy} refresh={refresh} />}
     <strong>TCP · {t('单节点中转')}</strong>
     <p role="status">{!online ? t('守护进程离线') : !config ? t('请更新组网内核')
@@ -69,7 +96,7 @@ export default function TcpRelay({ config, online, refresh }) {
       return <div key={mode} style={{ display: 'grid', gap: 10 }}>
         <label style={{ display:'flex', justifyContent:'space-between' }}>
           {t(server ? '提供中转并监听本机端口' : '使用中转')}
-          <input className="status-switch" type="checkbox" role="switch"
+          <input data-manual="" className="status-switch" type="checkbox" role="switch"
             disabled={!!blocked} checked={on || editing} onChange={e => edit(mode,e.target.checked)} />
         </label>
         {!server && on && <span>{options.find(r => r.key === c.key)?.name || c.key?.slice(0,12)}</span>}

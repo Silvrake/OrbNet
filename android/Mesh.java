@@ -18,14 +18,14 @@ public final class Mesh  {
     static volatile int alternateState; // 0 disabled, 1 idle, 2 probing, 3 active
     static volatile boolean alternateError;
     static volatile JSONObject tcpRelay;
-    private final java.util.concurrent.atomic.AtomicReference<String> tcpRequest =
-            new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.concurrent.ArrayBlockingQueue<String> tcpRequest =
+            new java.util.concurrent.ArrayBlockingQueue<>(16);
     static void setTcpRelay(String request) {
         Mesh mesh = current;
         if (mesh != null && running && !stopping && request != null && request.length() <= 512)
-            mesh.tcpRequest.set(request);
+            mesh.tcpRequest.offer(request);
     }
-    private String takeTcpRelay() { return tcpRequest.getAndSet(null); }
+    private String takeTcpRelay() { return tcpRequest.poll(); }
     private final java.util.concurrent.atomic.AtomicInteger alternateRequest =
             new java.util.concurrent.atomic.AtomicInteger(-1);
 

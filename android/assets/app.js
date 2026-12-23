@@ -397,7 +397,7 @@ document.addEventListener('keydown',e=>{
 function ftp(){if(inLibrary&&library)return collection();return appTop('FTP 文件','ftp','Plus')+(!files?(library?(card(row('collection',ico('Film'),'本机媒体库',mediaRows.length+' 项 · 打开文件需要联网'))):'')+bookmarks()+'<div style="margin-top:14px" class="hero pad">'+I('Server',32)+'<h2>连接你的存储</h2><small>通过 FTP 或显式 FTPS 访问远程文件。</small><br>'+btn('ftp','添加连接','btn')+'</div><p class="muted">连接成功后加密保存站点和目录。手动断开可暂停自动重连。</p>':
 card(row('exit',ico('Server'),'已连接 · 断开',esc(files.path||'/')))+ftpTools()+(head('远程目录','refresh','刷新')+card(row('up',ico('ArrowUp'),'上级目录','返回')+files.items.map(f=>row((f.dir?'folder':'file')+f.id,thumbIcon(f,ico(f.dir?'Folder':'Download')),esc(f.name),f.dir?'文件夹':(f.size/1048576).toFixed(2)+' MB')).join(''))+'<small>最多显示 1000 项</small>'+bookmarks()))}
 function vpn(){return row('vpn',ico('Smartphone','#537392','#edf3fa'),'整机 VPN',s.vpn?'虚拟网段对所有应用生效':'关闭 · 仅 OrbNet 内部使用',toggle(s.vpn))}
-const tcpLabels={"off":"已关闭","starting":"正在启动监听","listening":"正在监听","connected":"已连接中转","connecting":"正在连接中转","invalid":"请检查地址和端口","permission":"请检查成员与中转权限","address":"请使用组网以外的地址","save":"实验设置保存失败","bind":"监听失败，请检查本机地址与端口占用","connect":"无法连接，正在重试","handshake":"认证或版本协商失败，正在重试","lost":"连接中断，正在重试","offline":"等待组网连接","environment":"环境变量优先，移除后重启生效"};
+const tcpLabels={"signal":"等待加密信令","off":"已关闭","starting":"正在启动监听","listening":"正在监听","connected":"已连接中转","connecting":"正在连接中转","invalid":"请检查地址和端口","permission":"请检查成员与中转权限","address":"请使用组网以外的地址","save":"实验设置保存失败","bind":"监听失败，请检查本机地址与端口占用","connect":"无法连接，正在重试","handshake":"认证或版本协商失败，正在重试","lost":"连接中断，正在重试","offline":"等待组网连接","environment":"环境变量优先，移除后重启生效"};
 function tcpValid(ip, port) {
   const parts = ip.split('.');
   return parts.length === 4 && parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && +p <= 255)
@@ -422,6 +422,14 @@ function directSettings(){
    '<p><label>本机源端口 <input id="directLocal" inputmode="numeric" value="'+esc(+local||'')+'"></label></p>'+
    btn('directSim','同时打开','btn'):'')+
   (c.mode!=='off'?btn('directOff','关闭直连','item'):''));
+}
+function autoTcpCard(){
+ const c=s.tcpRelay;
+ if(typeof c?.autoDirect!=='boolean')return '';
+ const err=tcpLabels[c.autoError||c.error];
+ const issues=(c.autoIssues||[]).map(x=>esc(x.name)+' · '+esc(tcpLabels[x.reason]||x.reason)).join('<br>');
+ return card(row('autoDirect',ico('Zap'),'自动 TCP 直连',err||issues||'已认证直连 · '+Number(c.autoConnections||0),toggle(c.autoDirect))+
+ row('autoRelay',ico('Zap'),'自动使用 TCP 中转',err||tcpLabels[c.autoRelayError]||'已连接中转 · '+Number(c.autoRelays||0),toggle(c.autoRelay)))+head('高级手动配置');
 }
 function tcpCard(){
  const c=s.tcpRelay;
@@ -458,7 +466,7 @@ function clearTopology(){
 function mesh(){
 let modes=['离线','局域网直连','公网直连','中转','直连路径未确认'];
 let peers=s.rows.filter(p=>p.mode>0);
-return appTop('OrbNet 组网')+'<div class="hero pad"><div class="spread"><b>'+esc(s.state)+'</b>'+btn(s.running?'stop':'join',I('Power'),'icon')+'</div><div class="meshTabs">'+btn('topoGraph',topoLabel(),meshList?'':'active')+btn('topoList',listLabel(),meshList?'active':'')+'</div>'+(meshList?'':'<div id="meshTopology"></div>')+'<div class="spread">'+peers.length+' 台在线'+btn(s.running?'stop':'join',s.running?'断开':s.known?'重新连接 →':'加入网络 →')+'</div></div>'+(s.running?head('实验功能')+card(row('alternate',ico('Zap'),'备用端口 · IPv4 UDP',s.alternateError?'实验设置保存失败':s.alternate===3?'正在使用备用端口':s.alternate===2?'正在验证备用路径':'直连多次失败时尝试另一个端口',toggle(!!s.alternate)))+tcpCard()+directCard():'')+(s.running&&!s.vpn?card(row('trial',ico('Zap'),s.trial?'停止 Clash UDP 测试':'测试 Clash UDP','仅组网公网 UDP · 最多 5 分钟',toggle(!!s.trial))):'')+(meshList?head('设备列表')+card(s.rows.map((p,i)=>row('peer'+i,ico('Monitor'),esc(p.name),esc(p.ip)+' · '+(p.mode===3?modes[3]+' · '+(p.route?.complete&&p.route.state==='active'?p.route.nodes.slice(1,-1).map(x=>esc(x.name||x.vip)).join(' → '):'?'):p.tcp_path?esc(p.tcp_path)+' 直连':p.ipv6&&p.mode===2?'IPv6 直连':modes[p.mode]||'未知'))).join('')||'<div class="pad muted">'+(s.known?'已保存网络身份，点上方按钮即可重连。':'首次连接请使用邀请码。')+'</div>'):'')+head('流量范围')+card(vpn())+'<p class="muted">默认应用内组网无需 VPN 权限。仅开启整机 VPN 后会请求系统授权，可能替换其他 VPN。</p>'}
+return appTop('OrbNet 组网')+'<div class="hero pad"><div class="spread"><b>'+esc(s.state)+'</b>'+btn(s.running?'stop':'join',I('Power'),'icon')+'</div><div class="meshTabs">'+btn('topoGraph',topoLabel(),meshList?'':'active')+btn('topoList',listLabel(),meshList?'active':'')+'</div>'+(meshList?'':'<div id="meshTopology"></div>')+'<div class="spread">'+peers.length+' 台在线'+btn(s.running?'stop':'join',s.running?'断开':s.known?'重新连接 →':'加入网络 →')+'</div></div>'+(s.running?head('实验功能')+card(row('alternate',ico('Zap'),'备用端口 · IPv4 UDP',s.alternateError?'实验设置保存失败':s.alternate===3?'正在使用备用端口':s.alternate===2?'正在验证备用路径':'直连多次失败时尝试另一个端口',toggle(!!s.alternate)))+autoTcpCard()+tcpCard()+directCard():'')+(s.running&&!s.vpn?card(row('trial',ico('Zap'),s.trial?'停止 Clash UDP 测试':'测试 Clash UDP','仅组网公网 UDP · 最多 5 分钟',toggle(!!s.trial))):'')+(meshList?head('设备列表')+card(s.rows.map((p,i)=>row('peer'+i,ico('Monitor'),esc(p.name),esc(p.ip)+' · '+(p.mode===3?modes[3]+' · '+(p.route?.complete&&p.route.state==='active'?p.route.nodes.slice(1,-1).map(x=>esc(x.name||x.vip)).join(' → '):'?'):p.tcp_path?esc(p.tcp_path)+' 直连':p.ipv6&&p.mode===2?'IPv6 直连':modes[p.mode]||'未知'))).join('')||'<div class="pad muted">'+(s.known?'已保存网络身份，点上方按钮即可重连。':'首次连接请使用邀请码。')+'</div>'):'')+head('流量范围')+card(vpn())+'<p class="muted">默认应用内组网无需 VPN 权限。仅开启整机 VPN 后会请求系统授权，可能替换其他 VPN。</p>'}
 function groupsView(){
  if(!s.groups?.length)return '';
  return head('策略组',s.proxy===-2?'direct':'rules',s.proxy===-2?'关闭规则':'开启规则')+
@@ -651,6 +659,10 @@ if(['directDial','directSim','directOff'].includes(a)){
   if(!req.ip||!valid(req.port)||(req.mode==='sim'&&!valid(req.local)))return note(tcpLabels.invalid);
  }
  closeSheet();return act('tcpRelay',JSON.stringify(req));
+}
+if(a==='autoDirect'||a==='autoRelay'){
+ if(!s.running||!s.tcpRelay)return;
+ return act('tcpRelay',JSON.stringify({automatic:a==='autoDirect'?'direct':'relay',enabled:!s.tcpRelay[a]}));
 }
 if(a==='tcpSettings')return tcpSettings();
 if(a==='tcpSave'||a==='tcpOff'){

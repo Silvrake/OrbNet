@@ -10,13 +10,14 @@ const assert = require('node:assert/strict');
       page.setDefaultTimeout(3500);
       const key = 'ab'.repeat(32);
       const calls = [];
-      const tcpRelay = { mode:'off',state:'off',direct:{mode:'off',peers:[{key,name:'B'}]},canListen:true,relays:[{key,name:'B',vip:'10.0.0.2'}] };
+      const tcpRelay = { autoDirect:false,autoRelay:false,autoProvide:false,mode:'off',state:'off',direct:{mode:'off',peers:[{key,name:'B'}]},canListen:true,relays:[{key,name:'B',vip:'10.0.0.2'}] };
       await page.route('http://127.0.0.1:41642/**', async route => {
         const req = route.request();
         if (req.method()==='POST') {
           const body=req.postDataJSON();
           calls.push(body);
-          if (body.direct) Object.assign(tcpRelay.direct,body);
+          if (body.automatic) tcpRelay[body.automatic==='direct'?'autoDirect':'autoRelay']=body.enabled;
+          else if (body.direct) Object.assign(tcpRelay.direct,body);
           else Object.assign(tcpRelay,body,{state:body.mode==='off'?'off':'connected'});
         }
         await route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:
@@ -27,7 +28,13 @@ const assert = require('node:assert/strict');
       await page.goto('http://127.0.0.1:41650/index.html?lang='+lang);
       await page.locator('.nav-item').filter({hasText:lang==='zh'?'实验功能':/Exper/i}).click();
       const card=page.locator('section').filter({hasText:'TCP'});
-      const switches=card.getByRole('switch');
+      const toggles=card.getByRole('switch');
+      for (const [i,key] of ['direct','relay'].entries()) {
+        await toggles.nth(i).click();
+        await page.waitForFunction(el=>el.checked,await toggles.nth(i).elementHandle());
+        assert.deepEqual(calls.pop(),{automatic:key,enabled:true,consent:false});
+      }
+      const switches=card.locator('input[role=switch][data-manual]');
       await switches.first().click();
       await card.locator('select').selectOption(key);
       await card.locator('[placeholder="192.0.2.10"]').fill('224.1.2.3');
