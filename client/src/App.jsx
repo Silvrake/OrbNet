@@ -884,6 +884,11 @@ export default function App() {
               <ScrollText size={17} />
               <span>{uiText("日志与设置")}</span>
             </button>
+            <button className={tab === 'connections' ? 'nav-item active' : 'nav-item'}
+              onClick={() => setTab('connections')}>
+              <Network size={17} />
+              <span>{uiText('连接设置')}</span>
+            </button>
             <button className={tab === 'experiments' ? 'nav-item active' : 'nav-item'}
               onClick={() => setTab('experiments')}>
               <FlaskConical size={17} />
@@ -2338,6 +2343,12 @@ export default function App() {
           )}
 
           {/* ==================== TAB 7: LOGS & SETTINGS ==================== */}
+          {tab === 'connections' && (
+            <>
+              <div className="page-header"><div className="page-title">{uiText('连接设置')}</div></div>
+              <TcpRelay config={status?.tcpRelay} online={daemonOnline} refresh={refreshAll} />
+            </>
+          )}
           {tab === 'experiments' && (
             <>
               <div className="page-header">
@@ -2361,7 +2372,7 @@ export default function App() {
                 <p className="page-subtitle">{uiText('直连多次失败时尝试另一个端口。验证期间保留中转，仅对验证成功的设备切换。')}</p>
                 <p className="page-subtitle">{uiText('设置保存在本机，重启后仍生效。关闭会释放备用端口，连接可能短暂中断。')}</p>
               </section>
-              <TcpRelay config={status?.tcpRelay} online={daemonOnline} refresh={refreshAll} />
+
             </>
           )}
 

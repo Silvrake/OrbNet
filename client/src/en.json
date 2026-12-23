@@ -1,4 +1,12 @@
 {
+  "连接设置": "Connection settings",
+  "连接设置保存失败": "Could not save connection settings",
+  "请选择 JSON 候选清单": "Select a JSON server list",
+  "粘贴 JSON": "Paste JSON",
+  "取消粘贴": "Cancel paste",
+  "请等待服务在线且测速结束后导入。": "Wait for the service to come online and testing to finish before importing.",
+  "导入失败，请检查服务器地址和端口。": "Import failed. Check server addresses and ports.",
+  "无法读取文件，请选择不超过 32 KB 的 JSON 文件。": "Cannot read file. Choose a JSON file up to 32 KB.",
   "服务器选择与评分": "Server selection and scores",
   "导入候选清单": "Import server list",
   "已合并候选列表，新增服务器默认不启用。": "List merged. New servers are disabled by default.",

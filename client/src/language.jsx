@@ -10,6 +10,7 @@ document.documentElement.lang = english ? 'en' : 'zh-CN';
 
 export function uiText(text) {
   if (!english || !/[一-鿿]/.test(text)) return text;
+  if (Object.prototype.hasOwnProperty.call(en, text)) return en[text];
   return text.replace(/[一-鿿]+/g, part => en[part] ?? part)
     .replaceAll('，', ', ').replaceAll('。', '. ').replaceAll('：', ': ')
     .replaceAll('（', ' (').replaceAll('）', ')').replaceAll('、', ', ').replaceAll('？', '?');

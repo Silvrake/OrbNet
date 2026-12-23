@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { uiText as t } from './language.jsx';
 import { api } from './api.js';
 
@@ -39,7 +39,7 @@ const labels = {
   "invalid": "请检查地址和端口",
   "permission": "请检查成员与中转权限",
   "address": "请使用组网以外的地址",
-  "save": "实验设置保存失败",
+  "save": "连接设置保存失败",
   "bind": "监听失败，请检查本机地址与端口占用",
   "connect": "无法连接，正在重试",
   "handshake": "认证或版本协商失败，正在重试",
@@ -60,24 +60,69 @@ function ServerPicker({c, apply, disabled}) {
   const selected=draft ?? rows.filter(x=>x.selected).map(x=>x.address);
   const count=mqtt=>rows.filter(x=>x.mqtt===mqtt && selected.includes(x.address)).length;
   const valid=count(true)>0 && count(true)<=4 && count(false)>0 && count(false)<=8;
-  async function importFile(e) {
-    const file=e.target.files?.[0];
-    e.target.value='';
+  const input=useRef(null);
+  const [source,setSource]=useState('');
+  const [filename,setFilename]=useState('');
+  const [paste,setPaste]=useState(false);
+  async function chooseFile() {
+    if (new URLSearchParams(location.search).get('shell')==='native' && window.showOpenFilePicker) {
+      try {
+        const [handle]=await window.showOpenFilePicker({
+          multiple:false,types:[{description:'JSON',accept:{'application/json':['.json']}}]
+        });
+        await selectFile(await handle.getFile());
+        return;
+      } catch (e) {
+        if (e.name==='AbortError') return;
+        setMessage(t('请选择 JSON 候选清单'));
+        setFallback(true);
+        return;
+      }
+    }
+    input.current.value='';
+    input.current.click();
+  }
+  const [fallback,setFallback]=useState(false);
+  async function selectFile(file) {
     if (!file) return;
+    setMessage('');
+    setFilename(file.name);
+    setSource('');
+    setPaste(false);
     try {
       if (file.size>32768) throw Error();
-      const data=JSON.parse(await file.text());
+      setSource(await file.text());
+    } catch { setMessage(t('无法读取文件，请选择不超过 32 KB 的 JSON 文件。')); }
+  }
+  async function importList() {
+    try {
+      if (new TextEncoder().encode(source).length>32768) throw Error();
+      const data=JSON.parse(source.replace(/^\uFEFF/,''));
       if (![data.tcpStun,data.mqtt].every(x=>Array.isArray(x) && x.length && x.every(v=>typeof v==='string'))) throw Error();
       if (await apply({automatic:'importServers',value:{tcpStun:data.tcpStun,mqtt:data.mqtt}})) {
         setMessage(t('已合并候选列表，新增服务器默认不启用。'));
         setDraft(null);
-      }
+        setSource('');
+        setPaste(false);
+      } else setMessage(t('导入失败，请检查服务器地址和端口。'));
     } catch { setMessage(t('候选文件无效，请选择 JSON 文件。')); }
   }
   return <details>
     <summary style={{cursor:'pointer',fontWeight:600}}>{t('服务器选择与评分')}</summary>
     <div style={{display:'grid',gap:10,paddingTop:12}}>
-      <label>{t('导入候选清单')} <input type="file" accept=".json,application/json" disabled={disabled || c.testing} onChange={importFile}/></label>
+      <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+        <input hidden={!fallback} type="file" ref={input} onChange={e=>selectFile(e.target.files?.[0])}/>
+        {!fallback && <button type="button" className="btn" onClick={chooseFile}>{t('选择文件')}</button>}
+        <span style={{overflowWrap:'anywhere'}}>{filename || t('请选择 JSON 候选清单')}</span>
+        <button type="button" className="btn" onClick={()=>{
+          setPaste(!paste);setFilename('');setSource('');setMessage('');
+        }}>{t(paste?'取消粘贴':'粘贴 JSON')}</button>
+        <button type="button" className="btn btn-primary" disabled={!source || disabled || c.testing}
+          onClick={importList}>{t('导入候选清单')}</button>
+      </div>
+      {paste && <textarea className="textarea" rows={5} aria-label="JSON" value={source}
+        onChange={e=>{setSource(e.target.value);setMessage('');}}/>}
+      {source && (disabled || c.testing) && <small>{t('请等待服务在线且测速结束后导入。')}</small>}
       {message && <small role="status">{message}</small>}
       {!!rows.length && <>
         <small>{t('测速会依次访问所有候选。评分结合本次运行的响应耗时和成功率，满分 100。')}</small>

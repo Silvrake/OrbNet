@@ -4,7 +4,7 @@
 
 OrbNet connects devices across networks over encrypted peer links. Windows, macOS and Android share a networking core. Applications can keep using the same virtual IPv4 address even when the connection switches to IPv6.
 
-**Windows 2.2.10** is the x64 release for mesh members. The Android source version is **0.9.30-alpha** (versionCode 61).
+**Windows 2.2.12** is the x64 release for mesh members. The Android source version is **0.9.30-alpha** (versionCode 61).
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [GPL-3.0-only](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Source archive contents](SOURCE_SNAPSHOT.md)
 
@@ -39,11 +39,11 @@ node android/tests/MediaLibraryTest.js
 
 ## Downloads and upgrades
 
-Windows 2.2.9 is on the mesh download server. **[Archived desktop v2.1.0 and checksums](https://gitee.com/wdsawd/orbnet/releases/tag/v2.1.0)**
+Windows 2.2.12 is on the mesh download server. **[Archived desktop v2.1.0 and checksums](https://gitee.com/wdsawd/orbnet/releases/tag/v2.1.0)**
 
 | Platform | Release | Notes |
 | --- | --- | --- |
-| Windows x64 | `OrbNet-Setup-2.2.9-x64.exe` | Administrator privileges required. Mesh and Clash connections briefly stop during upgrades. |
+| Windows x64 | `OrbNet-Setup-2.2.12-x64.exe` | Administrator privileges required. Mesh and Clash connections briefly stop during upgrades. |
 | macOS 13+ · Apple Silicon | `OrbNet-2.1.0-arm64.pkg` | Unsigned, unnotarized installer. Arm64 only. |
 | Android 8.0+ · ARM64 | [0.9.22 alpha APK and SHA-256](https://gitee.com/wdsawd/orbnet/releases/tag/android-v0.9.22-alpha) | Single APK with in-app networking by default. [Android guide](android/README.md) |
 
@@ -55,7 +55,7 @@ When upgrading a Mac debug build in your home directory, quit it from the menu b
 
 ## Windows release
 
-Windows 2.2.12 test builds support importing a separately distributed JSON file under Server selection and scores. Use two string arrays named tcpStun (IPv4:port) and mqtt (host:port). Imported additions are disabled by default. Test all contacts every candidate. Choose 1–8 TCP STUN servers and 1–4 MQTT brokers. Keep a common broker on both peers and restart after MQTT changes. Scores reflect response times and success rates in this session. They cannot predict NAT traversal. A valid TCP Binding reply supplies a candidate for at most 10 seconds. Peers can attempt up to three connects from the same port during the lease. Data requires authentication.
+In Windows 2.2.12, open Connection settings → Server selection and scores. Choose a file or paste JSON, then select Import server list. Use two string arrays named tcpStun (IPv4:port) and mqtt (host:port). Imported additions are disabled by default. Test all contacts every candidate. Choose 1–8 TCP STUN servers and 1–4 MQTT brokers. Keep a common broker on both peers and restart after MQTT changes. Scores reflect response times and success rates in this session. They cannot predict NAT traversal. A valid TCP Binding reply supplies a candidate for at most 10 seconds. Peers can attempt up to three connects from the same port during the lease. Data requires authentication.
 
 Windows 2.2.10 adds Smart, Prefer TCP and Prefer UDP. Smart compares smoothed round-trip times when both direct paths are available and chooses TCP on ties.
 
@@ -132,18 +132,18 @@ On Windows, **Disconnect mesh (keep Clash)** retains membership. Use **Reconnect
 
 ## Force TCP direct test
 
-Under Experiments select one peer and press Start test. Outgoing application traffic and active probes to that peer require an authenticated direct TCP link even when UDP is healthy. Failure interrupts that traffic without fallback. Return traffic and other peers keep independent routing. Enable automatic direct TCP on the other device first. Testing grants no new listener permission. The queue count includes probes and does not confirm delivery.
+Under Connection settings select one peer and press Start test. Outgoing application traffic and active probes to that peer require an authenticated direct TCP link even when UDP is healthy. Failure interrupts that traffic without fallback. Return traffic and other peers keep independent routing. Enable automatic direct TCP on the other device first. Testing grants no new listener permission. The queue count includes probes and does not confirm delivery.
 
 End now restores automatic routing immediately. The test expires after 60 seconds and clears on network mapping reset, pause, exit or restart. Normal experiment preferences persist in local node.json. The test is never saved.
 
-## Automatic TCP in source builds
+## Automatic TCP
 
-In Experiments on desktop and Android, enable **Automatic TCP direct** and **Automatically use TCP relay** independently. Both default to off. Enable the corresponding feature on both peers. No member selection, address entry, port entry or synchronized interaction is required. Advanced manual settings retain old values and pinned peers take priority. When disabling TCP, check manual settings and environment overrides too.
+Windows 2.2.12 enables automatic direct TCP on new installs and on migration from experimental builds, including previously disabled installations. Turning it off under Connection settings persists across restarts. TCP relay use and hosting remain opt-in. Android retains its Experiments controls. No member selection, address entry, port entry or synchronized interaction is required. Advanced manual settings retain old values and pinned peers take priority. When disabling TCP, check manual settings and environment overrides too.
 
 - **Direct connections.** Authorized members of the same network exchange 20-second offers through the existing Noise IK encrypted MQTT inbox without an established UDP session. Offers use the first local IPv4 interface and the route-selected IPv6 address with separately allocated TCP ports. Desktop temporarily listens on a specific interface until authentication. Android uses protected outgoing sockets only. Active-only peers and repeated listener failures can trigger a negotiated simultaneous open. Clocks must be close and network and kernel support vary. This makes no firewall changes, scans no ports and never reuses a UDP mapping as a TCP mapping.
 - **Relay.** An authorized desktop provider must enable local relaying and separately confirm **Provide TCP relay and listen automatically**. Clients connect to up to four authorized providers. Encrypted heartbeats report authenticated peers eligible for forwarding under ACL and pair limits. Bandwidth limits still apply. Both endpoints must reach the same relay. A disconnected relay can be replaced by another shared one. An established relayed session waits about 1.5 seconds for automatic direct TCP to stabilize before switching back. Verified direct UDP still takes priority.
 - **Reading status.** Authenticated counts include standby connections. Check the device list and topology for the selected path. SIM indicates simultaneous open. Signaling, candidate, authentication and connection errors affect path availability. Negotiation is limited to 32 peers. SIM/NAT indicates an authenticated simultaneous open using observed TCP mappings.
-- **Across private networks.** Upgrade both peers and enable automatic direct TCP under Experiments. Keep encrypted MQTT available. The local 60-second forced test can replace the local switch. If neither interface is reachable and no updated shared relay is available, each peer queries an external IPv4 STUN service on TCP 3478. Use only with trusted members and consent to sharing your public endpoint with the service. No payload traverses STUN. Shared relay observation remains available with separate relay permissions.
+- **Across private networks.** Upgrade both peers and check automatic direct TCP under Connection settings. Keep encrypted MQTT available. The local 60-second forced test can replace the local switch. If neither interface is reachable and no updated shared relay is available, each peer queries an external IPv4 STUN service on TCP 3478. Use only with trusted members and consent to sharing your public endpoint with the service. No payload traverses STUN. Shared relay observation remains available with separate relay permissions.
 - Visibility means a candidate passed filtering. Overlapping private networks can give false positives. When both peers support TCP STUN, about ten seconds of unsuccessful host attempts or a valid peer mapping triggers a bounded mapping attempt. Active authentication and confirmed paths are preserved. Expired signaling stops unfinished attempts. In trial and autoIssues, phase, visibility and lastHostFailure describe current progress, peer feedback and the previous host failure. A listener timeout does not imply a dial attempt.
 - Windows 2.2.9 waits for writability and zero SO_ERROR before sending TCP Binding requests. For stunDown, trial or autoIssues under status.tcpRelay reports stage, systemCode and elapsedMs without endpoint details. Zero means no system error was available. Retries clear the previous diagnostics. Public Binding success does not establish NAT traversal at a particular site.
 - When both peers advertise mapping leases, the initiator schedules simultaneous TCP open 5 seconds ahead. The receiver needs more than 200 ms to prepare. Both observations must remain valid at the scheduled time. This does not extend NAT lifetimes. Upgrade both peers because an older initiator may still use 650 ms.
@@ -156,8 +156,8 @@ In Experiments on desktop and Android, enable **Automatic TCP direct** and **Aut
 
 A, B and D must already be members of the same network. A and D can start without any UDP sessions. **Both A and D must be able to reach B's TCP address and port.** Use an underlay address outside the mesh. The example uses a documentation address.
 
-1. Enable relaying on desktop B and wait for network authorization to propagate. Under Experiments → TCP · Single-hop relay, select **Provide relay service and listen on a local port**. Enter a local IPv4 address such as `192.0.2.10` and a port such as `45690`. Confirm that you accept incoming connections and select **Save and enable**. Wildcard addresses are rejected. If binding fails, check the local address and port availability.
-2. On A and D, select **Use relay** under desktop Experiments or the running Android mesh's Experiments section. Choose authorized node B and save its reachable IPv4 address and TCP port. For port forwarding, use the external address and port. Android supports client mode only. Client mode never starts a listener. Both roles default to off and are mutually exclusive. This feature makes no firewall changes.
+1. Enable relaying on desktop B and wait for network authorization to propagate. Under Connection settings → TCP · Single-hop relay, select **Provide relay service and listen on a local port**. Enter a local IPv4 address such as `192.0.2.10` and a port such as `45690`. Confirm that you accept incoming connections and select **Save and enable**. Wildcard addresses are rejected. If binding fails, check the local address and port availability.
+2. On A and D, select **Use relay** under desktop Connection settings or the running Android mesh's Experiments section. Choose authorized node B and save its reachable IPv4 address and TCP port. For port forwarding, use the external address and port. Android supports client mode only. Client mode never starts a listener. Both roles default to off and are mutually exclusive. This feature makes no firewall changes.
 3. UI changes apply immediately and persist locally across restarts. Disabling the feature closes its TCP links and restores normal path selection. Traffic may stop if UDP remains blocked. Leaving the network clears the saved UI configuration. **Connected to relay** confirms this device's handshake with B. The other peer must also connect to B. Each client supports one fixed relay.
 
 For compatibility, `ORBNET_TCP_LISTEN=192.0.2.10:45690` or `ORBNET_TCP_RELAY=<B's 64-hex-digit node public key>@192.0.2.10:45690` takes precedence at startup and makes the UI read-only. Invalid or conflicting variables disable TCP. Restart the daemon after changing the environment. Removing both variables and restarting restores the saved UI configuration.
@@ -294,13 +294,13 @@ cmake --build build_next
 
 OrbNet’s own code is licensed under [GNU GPL version 3 only](LICENSE) (SPDX-License-Identifier: GPL-3.0-only). Third-party code, assets and separately licensed files retain their notices and terms. Read the [contribution guide](CONTRIBUTING.md) and [third-party notices](THIRD_PARTY_NOTICES.md) before contributing. Report vulnerabilities privately through the [security process](SECURITY.md).
 
-### Experimental direct TCP over IPv4 and IPv6
+### Manual direct TCP over IPv4 and IPv6
 
-Direct TCP is off by default under Experiments on desktop and Android. Each device can pin one authorized peer and one numeric address independently of TCP relay settings. Both peers need support. Supply TCP ports separately. UDP candidates and STUN mappings do not establish TCP reachability.
+Manual endpoint pinning is off by default. Windows users can configure it in Connection settings. Each device can pin one authorized peer and one numeric address independently of TCP relay settings. Both peers need support. Supply TCP ports separately. UDP candidates and STUN mappings do not establish TCP reachability.
 
 - **Ordinary direct connection**. On desktop, select Listen on local address, specify an interface address and TCP port, confirm consent and save. On the other device, select Connect to peer and enter the reachable address and port. Only the selected member can authenticate. Other hosts may reach the listening interface. OrbNet rejects wildcard binds and leaves firewall rules unchanged. Android only initiates connections and requires the existing VPN socket protection check.
 - **Simultaneous open**. Select this on both devices, enter the opposite TCP endpoint and a local source port on each, then save at the same time. Both peers actively connect without a listener. This requires kernel support and compatible TCP mappings. OrbNet does not discover external TCP mappings or synchronize attempts automatically. Linux loopback was tested. Public NAT traversal and simultaneous open on Windows and Android remain unverified. A connection to a listener is ordinary direct TCP.
-- **Selection and recovery**. A separate Noise IK exchange checks the network, pinned identity and mode version. End-to-end sessions and ACLs still apply. Verified direct UDP takes precedence over authenticated direct TCP, followed by existing relays. Retry delays grow from 1 to 32 seconds and reset after a stable connection. Authenticated in Experiments can mean standby. TCP IPv4 or TCP IPv6 in the device list identifies the selected TCP path. Disabling removes the local candidate. Pausing or revoking authorization closes the connection.
+- **Selection and recovery**. A separate Noise IK exchange checks the network, pinned identity and mode version. End-to-end sessions and ACLs still apply. The selected preference determines which verified direct transport is used before relay fallback. Retry delays grow from 1 to 32 seconds and reset after a stable connection. Authenticated in Connection settings can mean standby. TCP IPv4 or TCP IPv6 in the device list identifies the selected TCP path. Disabling removes the local candidate. Pausing or revoking authorization closes the connection.
 
 ## Device topology
 

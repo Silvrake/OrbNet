@@ -775,6 +775,17 @@ static void on_rdv_state(void *user, const uint8_t *enc_state, size_t enc_len) {
 
 #include "server_catalog.inc"
 
+static bool auto_direct_setting(const cJSON *root, bool loopback) {
+#ifdef _WIN32
+    /* Experimental builds wrote autoDirect=false even when untouched.
+     * Only the stable switch records a persistent opt-out. */
+    if (!loopback) return !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(root,"tcpDirectEnabled"));
+#else
+    (void)loopback;
+#endif
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root,"autoDirect"));
+}
+
 static bool load_node_config(orb_node_t *node) {
     char cpath[560];
     build_path(node, "node.json", cpath, sizeof(cpath));
@@ -797,7 +808,7 @@ static bool load_node_config(orb_node_t *node) {
         node->catalog=parsed;
     const char *pref=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root,"transportPreference"));
     node->preference=pref && !strcmp(pref,"tcp")?PATH_TCP:pref && !strcmp(pref,"udp")?PATH_UDP:PATH_SMART;
-    node->auto_direct=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root,"autoDirect"));
+    node->auto_direct=auto_direct_setting(root,node->loopback_test_mode);
     node->auto_relay=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root,"autoRelay"));
 #ifndef __ANDROID__
     node->auto_provide=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root,"autoProvide"));
@@ -889,6 +900,9 @@ bool orb_node_save_config(const orb_node_t *node) {
     }
     cJSON_AddStringToObject(root,"transportPreference",node->preference==PATH_TCP?"tcp":node->preference==PATH_UDP?"udp":"smart");
     cJSON_AddBoolToObject(root,"autoDirect",node->auto_direct);
+#ifdef _WIN32
+    cJSON_AddBoolToObject(root,"tcpDirectEnabled",node->auto_direct);
+#endif
     cJSON_AddBoolToObject(root,"autoRelay",node->auto_relay);
     cJSON_AddBoolToObject(root,"autoProvide",node->auto_provide);
     if (*node->stream_saved) cJSON_AddStringToObject(root,"experimental_direct",node->stream_saved);
@@ -972,6 +986,7 @@ bool orb_node_init(orb_node_t *node, const char *data_dir, uint16_t preferred_po
     snprintf(node->device_name, sizeof(node->device_name), "ORBNET-NODE");
 #endif
 
+    node->auto_direct=auto_direct_setting(NULL,loopback_test_mode);
     load_node_config(node);
     catalog_activate(node);
     if (!node->alternate_configured) {
@@ -3479,7 +3494,10 @@ void orb_node_leave_network(orb_node_t *node) {
     node->stream=NULL;
     node->stream_saved[0]=0;
     node->preference=PATH_SMART;
-    node->auto_direct=node->auto_relay=node->auto_provide=false;
+#ifndef _WIN32
+    node->auto_direct=false;
+#endif
+    node->auto_relay=node->auto_provide=false;
     node->tcp_saved[0] = 0;
     if (!node->tcp_env) {
         free(node->tcp);
