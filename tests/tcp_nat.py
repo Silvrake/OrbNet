@@ -15,6 +15,20 @@ ext=list(map(socket.inet_aton,external))
 secret=os.urandom(96)
 clients={}
 fds={}
+# LAB_CLOCK_MS=-7200 unshare -Urn python3 tests/tcp_nat.py TEST NODE stun
+# Three local SNTP servers. One intentionally disagrees by 50 seconds.
+def lab_ntp():
+    import threading
+    def serve(sock,extra):
+        while True:
+            request,addr=sock.recvfrom(48)
+            stamp=struct.pack('!Q',int((time.time()+2208988800+extra)*2**32) % 2**64)
+            sock.sendto(bytes([36,2])+bytes(22)+request[40:48]+stamp*2,addr)
+    for num in (1,2,3):
+        sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+        sock.bind(('127.0.0.'+str(num),123))
+        threading.Thread(target=serve,args=(sock,50 if num==2 else 0),daemon=True).start()
+
 def spawn(i):
     parent,child=socket.socketpair()
     pid=os.fork()
@@ -30,6 +44,8 @@ def spawn(i):
         child.close()
         os.environ['ORB_ISOLATED_TUN']='1'
         os.environ['ORBNET_TCP_STUN']='198.51.100.10:3478'
+        if i!=2 and os.getenv("LAB_CLOCK_MS"):
+            lab_ntp()
         if i==2:
             subprocess.Popen([node,'-e',"""const a=require("aedes")();require("net").createServer(a.handle).listen(1883,"198.51.100.10")"""])
             time.sleep(.7)

@@ -108,7 +108,37 @@ static void simultaneous(void) {
     assert(0 && "no simultaneous open");
 }
 #endif
+static void test_clock(void) {
+    tcp_clock c={0};
+    uint64_t wall=1800000000000ULL;
+    uint8_t r[48]={0x24,2};
+    c.sent=100;
+    c.nonce[0]=42;
+    uint32_t sec=htonl((uint32_t)(wall/1000+2208988800ULL+7));
+    memcpy(r+32,&sec,4);
+    memcpy(r+40,&sec,4);
+    assert(!clock_sample(&c,r,48,120,wall)); /* unrelated response */
+    r[24]=42;
+    assert(!clock_sample(&c,r,47,120,wall));
+    assert(!clock_sample(&c,r,48,1500,wall));
+    r[0]=0xe4;
+    assert(!clock_sample(&c,r,48,120,wall));
+    r[0]=0x24;
+    assert(clock_sample(&c,r,48,120,wall));
+    c.samples[c.count++]=-50000;
+    clock_commit(&c,120,wall);
+    assert(!c.synced && c.next==60120);
+    c.samples[0]=7010; c.samples[1]=7030; c.samples[2]=-50000; c.count=3;
+    clock_commit(&c,130,wall);
+    assert(c.synced && c.offset==7020 && c.next==300130);
+    clock_project(&c,1130,wall+8020);
+    assert(c.synced && !c.offset);
+    clock_project(&c,1800130,wall+1800000);
+    assert(!c.synced && !c.offset);
+}
+
 int main(void) {
+    test_clock();
 #ifdef _WIN32
     WSADATA w; assert(!WSAStartup(MAKEWORD(2,2),&w));
 #endif

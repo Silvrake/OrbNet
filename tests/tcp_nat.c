@@ -22,10 +22,17 @@ static char *fixture_json(const cJSON *source) {
     return cJSON_PrintUnformatted(j);
 }
 #define cJSON_PrintUnformatted fixture_json
+#include "common.h"
+#define ORB_TEST_NTP_LOOPBACK
+static int64_t skew_ms;
+static uint64_t lab_wall(void) { return orb_now_ms()+skew_ms; }
+#define orb_now_ms lab_wall
 #include "socket_fixture.h"
 int main(int argc,char **argv) {
     assert(argc==4 && getenv("ORB_ISOLATED_TUN"));
     int me=atoi(argv[1]);
+    const char *skew=getenv("LAB_CLOCK_MS");
+    if (skew && me==1) skew_ms=atoi(skew);
     uint8_t secret[3][32];
     assert(fread(secret,1,sizeof(secret),stdin)==sizeof(secret));
     orb_node_t *n=fresh();
@@ -84,6 +91,10 @@ int main(int argc,char **argv) {
         auto_step(n,now);
         if (me!=2) {
             if (done && n->virt_echo_replies_rx && now>=done+2000) {
+                if (skew) {
+                    assert(n->automatic && n->automatic->clock.synced);
+                    assert(llabs(n->automatic->clock.offset+skew_ms)<100);
+                }
                 fprintf(stderr,"%d direct authenticated echo complete\n",me);
                 return 0;
             }

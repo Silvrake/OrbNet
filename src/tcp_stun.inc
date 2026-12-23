@@ -9,6 +9,10 @@ typedef struct {
     unsigned attempts, sent, got, replies;
     unsigned service;
     bool selected;
+#ifdef _WIN32
+    bool managed_tun;
+    NET_IFINDEX uplink;
+#endif
     uint64_t deadline, refresh, valid, retry;
     struct sockaddr_in local, external, server;
     uint8_t request[20], response[1024];
@@ -43,6 +47,47 @@ static bool binding_decode(tcp_binding *b,struct sockaddr_in *out) {
     return found && ntohs(out->sin_port)>=1024;
 }
 
+#ifdef _WIN32
+/* A userspace TCP proxy can terminate each connection with a different
+ * external port. Scope this exception to our active Meta adapter and one
+ * unambiguous physical default route. Never change system routing. */
+static NET_IFINDEX binding_uplink(const struct sockaddr_in *server) {
+    SOCKADDR_INET dst={.Ipv4=*server},src;
+    MIB_IPFORWARD_ROW2 selected;
+    if (GetBestRoute2(NULL,0,NULL,&dst,0,&selected,&src)!=NO_ERROR ||
+        src.si_family!=AF_INET || (ntohl(src.Ipv4.sin_addr.s_addr)&0xfffe0000u)!=0xc6120000u)
+        return 0;
+    MIB_IF_ROW2 tunnel={0};
+    tunnel.InterfaceIndex=selected.InterfaceIndex;
+    if (GetIfEntry2(&tunnel)!=NO_ERROR || wcscmp(tunnel.Alias,L"Meta") ||
+        wcscmp(tunnel.Description,L"Meta Tunnel")) return 0;
+    PMIB_IPFORWARD_TABLE2 routes=NULL;
+    if (GetIpForwardTable2(AF_INET,&routes)!=NO_ERROR) return 0;
+    NET_IFINDEX index=0;
+    for (ULONG i=0;i<routes->NumEntries;i++) {
+        const MIB_IPFORWARD_ROW2 *r=&routes->Table[i];
+        if (r->DestinationPrefix.PrefixLength || !r->ValidLifetime ||
+            r->InterfaceIndex==selected.InterfaceIndex) continue;
+        MIB_IF_ROW2 nic={0};
+        nic.InterfaceIndex=r->InterfaceIndex;
+        if (GetIfEntry2(&nic)!=NO_ERROR || nic.OperStatus!=IfOperStatusUp ||
+            !nic.InterfaceAndOperStatusFlags.HardwareInterface ||
+            (index && index!=r->InterfaceIndex)) {
+            index=0;
+            break;
+        }
+        index=r->InterfaceIndex;
+    }
+    FreeMibTable(routes);
+    return index;
+}
+
+static bool binding_pin(orb_sock_t fd,NET_IFINDEX index) {
+    DWORD value=htonl(index);
+    return !index || !setsockopt(fd,IPPROTO_IP,IP_UNICAST_IF,(const char *)&value,sizeof(value));
+}
+#endif
+
 static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *changed) {
     const char *stage="config";
     int code=0;
@@ -75,6 +120,11 @@ static bool binding_step(tcp_binding *b,uint64_t now,const char **why,bool *chan
         b->deadline=now+4000;
         stage="prepare";
         if (!tcp_prepare(b->fd) || !tcp_share(b->fd)) goto os_fail;
+#ifdef _WIN32
+        b->uplink=b->managed_tun && !(cfg && *cfg)?binding_uplink(&b->server):0;
+        stage="interface";
+        if (!binding_pin(b->fd,b->uplink)) goto os_fail;
+#endif
         stage="connect";
         if (connect(b->fd,(void *)&b->server,sizeof(b->server)) && !tcp_pending()) goto os_fail;
         *why="stunWait";

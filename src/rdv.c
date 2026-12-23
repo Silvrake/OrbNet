@@ -218,12 +218,16 @@ void orb_rdv_step(orb_rdv_t *rdv, uint64_t now_ms) {
 }
 
 bool orb_rdv_send_inbox(orb_rdv_t *rdv, const uint8_t target_pk[32], const char *json_payload) {
+    return orb_rdv_send_inbox_at(rdv,target_pk,json_payload,orb_now_ms());
+}
+
+bool orb_rdv_send_inbox_at(orb_rdv_t *rdv, const uint8_t target_pk[32], const char *json_payload, uint64_t timestamp) {
     if (!rdv || !target_pk || !json_payload) return false;
     size_t plen = strlen(json_payload);
     if (plen > 2400) return false;
 
     uint8_t sealed[3072];
-    int slen = orb_noise_oneshot_seal(&rdv->my_kp, target_pk, orb_now_ms(),
+    int slen = orb_noise_oneshot_seal(&rdv->my_kp, target_pk, timestamp,
                                       (const uint8_t *)json_payload, plen,
                                       sealed, sizeof(sealed));
     if (slen <= 0) return false;

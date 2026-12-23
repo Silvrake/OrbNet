@@ -107,6 +107,9 @@ int main(int argc, char **argv) {
 
     while (!g_stop && !ipc.shutdown_requested) {
         uint64_t now = orb_now_ms();
+#ifdef _WIN32
+        node->managed_meta_tun=clash && clash->running && clash->tun_actual==1;
+#endif
         orb_node_step(node, now);
         if (clash) orb_clash_step(clash, node, now);
         orb_ipc_step(&ipc, node, clash);

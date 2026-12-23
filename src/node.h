@@ -174,6 +174,9 @@ typedef struct {
     uint8_t trial_key[32];
     uint64_t trial_until, trial_packets, trial_probe;
     bool auto_direct, auto_relay, auto_provide;
+#ifdef _WIN32
+    bool managed_meta_tun;
+#endif
     struct tcp_auto *automatic;
     struct tcp_relay *auto_links[4], *auto_server;
     uint64_t auto_expiry[4];

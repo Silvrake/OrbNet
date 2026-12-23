@@ -80,6 +80,7 @@ void orb_rdv_free(orb_rdv_t *rdv);
 
 /* Send encrypted Noise IK oneshot message to target_pk's MQTT inbox */
 bool orb_rdv_send_inbox(orb_rdv_t *rdv, const uint8_t target_pk[32], const char *json_payload);
+bool orb_rdv_send_inbox_at(orb_rdv_t *rdv, const uint8_t target_pk[32], const char *json_payload, uint64_t timestamp);
 
 /* Publish retained pairwise status to all watched peers (or specific peer) */
 size_t orb_rdv_publish_my_status(orb_rdv_t *rdv, const char *cands_json_obj_str, bool online);

@@ -54,6 +54,7 @@ static void failure(bool timeout) {
     snprintf(cfg,sizeof(cfg),"127.0.0.1:%u",ntohs(a.sin_port));
     _putenv_s("ORBNET_TCP_STUN",cfg);
     auto_peer p={0};
+    p.binding.managed_tun=true; /* A configured STUN server keeps its own route. */
     bool changed=false;
     uint64_t start=orb_now_ms();
     do {
@@ -61,6 +62,7 @@ static void failure(bool timeout) {
         if (!p.binding.active) break;
         Sleep(2);
     } while (orb_now_ms()-start<6000);
+    assert(!p.binding.uplink);
     assert(!p.binding.active && !strcmp(p.error,"stunDown"));
     assert(!strcmp(p.binding.stage,timeout?"receive":"connect"));
     assert(p.binding.code==(timeout?WSAETIMEDOUT:WSAECONNREFUSED));
@@ -78,6 +80,9 @@ static void failure(bool timeout) {
 }
 int main(void) {
     WSADATA w; assert(!WSAStartup(MAKEWORD(2,2),&w));
+    struct sockaddr_in local=endpoint(3478);
+    assert(!binding_uplink(&local));
+    assert(binding_pin(INVALID_SOCKET,0));
     if (getenv("ORB_TEST_PUBLIC_BINDING")) {
         assert(!getenv("ORBNET_TCP_STUN"));
         for(int i=0;i<2;i++) run(i);

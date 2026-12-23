@@ -1,10 +1,11 @@
 /* Only the authenticated rendezvous inbox may create offers. No UDP port
  * is reused. A slot belongs to one full public key, never an IP address. */
 #include "tcp_stun.inc"
+#include "tcp_clock.inc"
 enum { AUTO_PEERS=32, AUTO_LEASE=20000 };
 typedef struct {
     uint8_t key[32];
-    uint64_t last, publish, start, rotate, retry, remote_start;
+    uint64_t wire_last, last, publish, start, rotate, retry, remote_start;
     unsigned failures, round;
     bool direct, accept, v4, v6, aware, sees4, sees6, witness, mapped;
     uint64_t next_observe, map_valid;
@@ -20,6 +21,7 @@ typedef struct {
     struct tcp_direct *s;
 } auto_peer;
 struct tcp_auto {
+    tcp_clock clock;
     auto_peer peers[AUTO_PEERS];
     uint64_t next, scan;
     unsigned cursor;
@@ -75,6 +77,7 @@ static void auto_free_relay(struct tcp_relay **slot) {
 static void auto_clear(orb_node_t *n) {
     n->trial_until=0;
     if (n->automatic) {
+        clock_drop(&n->automatic->clock);
         for (int i=0;i<AUTO_PEERS;i++) auto_close_stream(&n->automatic->peers[i]);
         free(n->automatic);
         n->automatic=NULL;
@@ -119,15 +122,20 @@ static bool auto_leader(const orb_node_t *n,const auto_peer *p) {
 
 static void auto_receive(orb_node_t *n,const uint8_t *key,uint64_t ts,const cJSON *j) {
     uint64_t now=orb_now_ms();
+    int64_t offset=n->automatic?n->automatic->clock.offset:0;
+    uint64_t wire=ts;
+    if (wire>now+offset+3000 || wire+AUTO_LEASE<now+offset) return;
+    ts=wire-offset;
     if ((!trial_peer(n,key) && !n->auto_direct && !n->auto_relay && !n->auto_provide) ||
-        ts>now+3000 || ts+AUTO_LEASE<now || !tcp_permitted(n,key)) return;
+        !tcp_permitted(n,key)) return;
     char root[65];
     orb_hex_encode(n->state.net_root_pk,32,root);
     const char *net=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j,"tcp2"));
     if (!net || strcmp(net,root)) return;
     if (!n->automatic) n->automatic=calloc(1,sizeof(*n->automatic));
     auto_peer *p=auto_slot(n,key,true);
-    if (!p || ts<=p->last || ts-p->last<80) return;
+    if (!p || wire<=p->wire_last || wire-p->wire_last<80) return;
+    p->wire_last=wire;
     bool initial=!p->last;
     p->last=ts;
     if (initial && p->publish>now+500) p->publish=now+200;
@@ -204,17 +212,17 @@ static void auto_receive(orb_node_t *n,const uint8_t *key,uint64_t ts,const cJSO
      * accelerate a service query. The later retry aligns short leases. */
     const cJSON *retry=cJSON_GetObjectItemCaseSensitive(j,"mapRetry");
     if (p->lease_aware && p->stun && !p->binding.active && p->binding.retry>now &&
-        cJSON_IsNumber(retry) && retry->valuedouble>p->binding.retry &&
-        retry->valuedouble<=now+16000 && retry->valuedouble<=p->binding.started+24000)
-        p->binding.retry=(uint64_t)retry->valuedouble;
+        cJSON_IsNumber(retry) && (retry->valuedouble-offset)>p->binding.retry &&
+        (retry->valuedouble-offset)<=now+16000 && (retry->valuedouble-offset)<=p->binding.started+24000)
+        p->binding.retry=(uint64_t)(retry->valuedouble-offset);
     p->remote_valid=0;
     if (p->stun && map && mp && ts+10000>now && auto_address(n,map,AF_INET) &&
         inet_pton(AF_INET,map,&p->remote_map.sin_addr)==1) {
         p->remote_map.sin_family=AF_INET;
         p->remote_map.sin_port=htons(mp);
         if (!p->lease_aware) p->remote_valid=ts+10000;
-        else if (cJSON_IsNumber(until) && until->valuedouble>now && until->valuedouble<=ts+11000)
-            p->remote_valid=(uint64_t)until->valuedouble;
+        else if (cJSON_IsNumber(until) && (until->valuedouble-offset)>now && (until->valuedouble-offset)<=ts+11000)
+            p->remote_valid=(uint64_t)(until->valuedouble-offset);
     }
     p->witness=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"observe"));
     p->direct=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j,"direct"));
@@ -225,8 +233,8 @@ static void auto_receive(orb_node_t *n,const uint8_t *key,uint64_t ts,const cJSO
     if (ip && ((p->v4 && !strcmp(ip4,ip)) || (p->v6 && !strcmp(ip6,ip))))
         snprintf(p->ip,sizeof(p->ip),"%s",ip);
     const cJSON *at=cJSON_GetObjectItemCaseSensitive(j,"at");
-    p->remote_start=cJSON_IsNumber(at) && at->valuedouble>now && at->valuedouble<=now+6000 ?
-        (uint64_t)at->valuedouble : 0;
+    p->remote_start=cJSON_IsNumber(at) && (at->valuedouble-offset)>now && (at->valuedouble-offset)<=now+6000 ?
+        (uint64_t)(at->valuedouble-offset) : 0;
     const cJSON *via=cJSON_GetObjectItemCaseSensitive(j,"via");
     p->offered_via=cJSON_IsNumber(via) && via->valuedouble>0 && via->valuedouble<=UINT32_MAX ?
         (uint32_t)via->valuedouble:0;
@@ -272,6 +280,7 @@ static bool auto_accept(const orb_node_t *n) {
 }
 
 static void auto_publish(orb_node_t *n,auto_peer *p,uint64_t now) {
+    int64_t offset=n->automatic->clock.offset;
     char root[65],v4[16]={0},v6[46]={0},ip[46]={0};
     orb_hex_encode(n->state.net_root_pk,32,root);
     auto_local(n,AF_INET,v4);
@@ -298,22 +307,22 @@ static void auto_publish(orb_node_t *n,auto_peer *p,uint64_t now) {
         cJSON_AddBoolToObject(j,"stun",true);
         cJSON_AddBoolToObject(j,"mapLease",true);
         if (!p->binding.active && p->binding.retry>now)
-            cJSON_AddNumberToObject(j,"mapRetry",(double)p->binding.retry);
+            cJSON_AddNumberToObject(j,"mapRetry",(double)p->binding.retry+offset);
         char addr[16];
         if (p->binding.valid>now && inet_ntop(AF_INET,&p->binding.external.sin_addr,addr,sizeof(addr))) {
-            cJSON_AddNumberToObject(j,"mapUntil",(double)(p->binding.valid<now+10000?p->binding.valid:now+10000));
+            cJSON_AddNumberToObject(j,"mapUntil",(double)(p->binding.valid<now+10000?p->binding.valid:now+10000)+offset);
             cJSON_AddStringToObject(j,"mapped4",addr);
             cJSON_AddNumberToObject(j,"mappedPort",ntohs(p->binding.external.sin_port));
         }
     }
     if (p->mapped && p->start>now) {
         cJSON_AddNumberToObject(j,"via",p->via);
-        cJSON_AddNumberToObject(j,"at",(double)p->start);
+        cJSON_AddNumberToObject(j,"at",(double)p->start+offset);
     } else if (p->s && !p->mapped && p->s->listener!=ORB_INVALID_SOCK) {
         auto_local(n,p->s->address.ss_family,ip);
         cJSON_AddStringToObject(j,"ip",ip);
         cJSON_AddNumberToObject(j,"port",auto_bound(p->s->listener));
-        if (p->start) cJSON_AddNumberToObject(j,"at",(double)p->start);
+        if (p->start) cJSON_AddNumberToObject(j,"at",(double)p->start+offset);
     }
     char *msg=cJSON_PrintUnformatted(j);
     cJSON_Delete(j);
@@ -321,7 +330,7 @@ static void auto_publish(orb_node_t *n,auto_peer *p,uint64_t now) {
 #ifdef ORB_TCP_AUTO_FIXTURE
     bool ok=deliver(n,p->key,msg);
 #else
-    bool ok=n->rdv_started && orb_rdv_send_inbox(&n->rdv,p->key,msg);
+    bool ok=n->rdv_started && orb_rdv_send_inbox_at(&n->rdv,p->key,msg,now+offset);
 #endif
     n->automatic->error=ok?NULL:"signal";
     p->publish=now+(ok?5000:2000);
@@ -349,6 +358,13 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
         }
         bool changed=false;
         if (!p->binding.active && now<p->retry) return false;
+#ifdef _WIN32
+        if (p->binding.active && p->binding.managed_tun!=n->managed_meta_tun) {
+            auto_close_stream(p);
+            p->publish=0;
+        }
+        p->binding.managed_tun=n->managed_meta_tun;
+#endif
         bool advertised=p->binding.valid!=0;
         if (!binding_step(&p->binding,now,&p->error,&changed)) {
             if (advertised) p->publish=0;
@@ -438,6 +454,9 @@ static bool mapped_drive(orb_node_t *n,auto_peer *p,orb_peer_conn_t *pc,uint64_t
     s->observed=true;
     s->listener=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
     if (s->listener==ORB_INVALID_SOCK || !tcp_prepare(s->listener) || !tcp_share(s->listener) ||
+#ifdef _WIN32
+        (via==UINT32_MAX && !binding_pin(s->listener,p->binding.uplink)) ||
+#endif
         bind(s->listener,(void *)&local,sizeof(local))) {
         auto_close_stream(p);
         p->retry=now+8000;
@@ -649,6 +668,7 @@ static void auto_step(orb_node_t *n,uint64_t now) {
     if (!n->automatic) n->automatic=calloc(1,sizeof(*n->automatic));
     struct tcp_auto *a=n->automatic;
     if (!a) return;
+    if (!n->loopback_test_mode) clock_step(&a->clock,now);
     if (n->auto_provide && !n->tcp_env && tcp_can_listen(n) &&
         (n->direct.lan_count || !IN6_IS_ADDR_UNSPECIFIED(&n->direct.local6.sin6_addr)) &&
         !(n->tcp && n->tcp->server)) {
@@ -757,6 +777,9 @@ static void binding_status(cJSON *o,const auto_peer *p,const char *reason) {
 
 static void auto_status(const orb_node_t *n,cJSON *o) {
     uint64_t now=orb_now_ms();
+    const tcp_clock *clock=n->automatic?&n->automatic->clock:NULL;
+    cJSON_AddBoolToObject(o,"clockSynced",clock && clock->synced);
+    cJSON_AddNumberToObject(o,"clockOffsetMs",clock?(double)clock->offset:0);
     cJSON *test=cJSON_AddObjectToObject(o,"trial");
     if (n->trial_until>now) {
         auto_peer *p=auto_slot(n,n->trial_key,false);
