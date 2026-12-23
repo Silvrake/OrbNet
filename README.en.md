@@ -55,7 +55,7 @@ When upgrading a Mac debug build in your home directory, quit it from the menu b
 
 ## Windows release
 
-In Windows 2.2.12, open Connection settings → Server selection and scores. Choose a file or paste JSON, then select Import server list. Use two string arrays named tcpStun (IPv4:port) and mqtt (host:port). Imported additions are disabled by default. Test all contacts every candidate. Choose 1–8 TCP STUN servers and 1–4 MQTT brokers. Keep a common broker on both peers and restart after MQTT changes. Scores reflect response times and success rates in this session. They cannot predict NAT traversal. A valid TCP Binding reply supplies a candidate for at most 10 seconds. Peers can attempt up to three connects from the same port during the lease. Data requires authentication.
+In the Windows 2.2.12 ImportFix build, open Connection settings → Server selection and scores. Enter the local file path or paste JSON, then select Import server list. Use two string arrays named tcpStun (IPv4:port) and mqtt (host:port). Imported additions are disabled by default. Test all contacts every candidate. Choose 1–8 TCP STUN servers and 1–4 MQTT brokers. Keep a common broker on both peers and restart after MQTT changes. Scores reflect response times and success rates in this session. They cannot predict NAT traversal. A valid TCP Binding reply supplies a candidate for at most 10 seconds. Peers can attempt up to three connects from the same port during the lease. Data requires authentication.
 
 Windows 2.2.10 adds Smart, Prefer TCP and Prefer UDP. Smart compares smoothed round-trip times when both direct paths are available and chooses TCP on ties.
 

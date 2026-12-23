@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { uiText as t } from './language.jsx';
 import { api } from './api.js';
 
@@ -60,68 +60,49 @@ function ServerPicker({c, apply, disabled}) {
   const selected=draft ?? rows.filter(x=>x.selected).map(x=>x.address);
   const count=mqtt=>rows.filter(x=>x.mqtt===mqtt && selected.includes(x.address)).length;
   const valid=count(true)>0 && count(true)<=4 && count(false)>0 && count(false)<=8;
-  const input=useRef(null);
+  const native=new URLSearchParams(location.search).get('shell')==='native';
+  const [byPath,setByPath]=useState(native);
   const [source,setSource]=useState('');
-  const [filename,setFilename]=useState('');
-  const [paste,setPaste]=useState(false);
-  async function chooseFile() {
-    if (new URLSearchParams(location.search).get('shell')==='native' && window.showOpenFilePicker) {
-      try {
-        const [handle]=await window.showOpenFilePicker({
-          multiple:false,types:[{description:'JSON',accept:{'application/json':['.json']}}]
-        });
-        await selectFile(await handle.getFile());
-        return;
-      } catch (e) {
-        if (e.name==='AbortError') return;
-        setMessage(t('请选择 JSON 候选清单'));
-        setFallback(true);
-        return;
-      }
-    }
-    input.current.value='';
-    input.current.click();
-  }
-  const [fallback,setFallback]=useState(false);
-  async function selectFile(file) {
-    if (!file) return;
-    setMessage('');
-    setFilename(file.name);
-    setSource('');
-    setPaste(false);
-    try {
-      if (file.size>32768) throw Error();
-      setSource(await file.text());
-    } catch { setMessage(t('无法读取文件，请选择不超过 32 KB 的 JSON 文件。')); }
-  }
+  const [reading,setReading]=useState(false);
   async function importList() {
+    setMessage('');
+    setReading(true);
     try {
-      if (new TextEncoder().encode(source).length>32768) throw Error();
-      const data=JSON.parse(source.replace(/^\uFEFF/,''));
+      let data;
+      if (byPath) {
+        const res=await fetch('/native/server-list',{method:'POST',headers:{'X-OrbNet-Import':'1'},body:source.trim()});
+        if (!res.ok) throw Error();
+        data=await res.json();
+      } else {
+        if (new TextEncoder().encode(source).length>32768) throw Error();
+        data=JSON.parse(source.replace(/^\uFEFF/,''));
+      }
       if (![data.tcpStun,data.mqtt].every(x=>Array.isArray(x) && x.length && x.every(v=>typeof v==='string'))) throw Error();
       if (await apply({automatic:'importServers',value:{tcpStun:data.tcpStun,mqtt:data.mqtt}})) {
         setMessage(t('已合并候选列表，新增服务器默认不启用。'));
         setDraft(null);
         setSource('');
-        setPaste(false);
       } else setMessage(t('导入失败，请检查服务器地址和端口。'));
-    } catch { setMessage(t('候选文件无效，请选择 JSON 文件。')); }
+    } catch {
+      setMessage(t(byPath?'无法读取清单，请检查本地 JSON 文件路径和内容。':'清单无效，请粘贴完整的 JSON 内容。'));
+    } finally {setReading(false);}
   }
   return <details>
     <summary style={{cursor:'pointer',fontWeight:600}}>{t('服务器选择与评分')}</summary>
     <div style={{display:'grid',gap:10,paddingTop:12}}>
-      <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
-        <input hidden={!fallback} type="file" ref={input} onChange={e=>selectFile(e.target.files?.[0])}/>
-        {!fallback && <button type="button" className="btn" onClick={chooseFile}>{t('选择文件')}</button>}
-        <span style={{overflowWrap:'anywhere'}}>{filename || t('请选择 JSON 候选清单')}</span>
-        <button type="button" className="btn" onClick={()=>{
-          setPaste(!paste);setFilename('');setSource('');setMessage('');
-        }}>{t(paste?'取消粘贴':'粘贴 JSON')}</button>
-        <button type="button" className="btn btn-primary" disabled={!source || disabled || c.testing}
-          onClick={importList}>{t('导入候选清单')}</button>
+      <div className="mode-tabs">
+        {(native?[true,false]:[false]).map(path=><button type="button" key={String(path)}
+          className={byPath===path?'active':''} aria-pressed={byPath===path} disabled={reading}
+          onClick={()=>{if(path!==byPath){setByPath(path);setSource('');setMessage('');}}}>
+          {t(path?'路径导入':'文本导入')}</button>)}
       </div>
-      {paste && <textarea className="textarea" rows={5} aria-label="JSON" value={source}
-        onChange={e=>{setSource(e.target.value);setMessage('');}}/>}
+      {byPath?<input className="input" aria-label={t('本地文件路径')} placeholder="C:\Downloads\OrbNet-servers.json"
+        disabled={reading} value={source} onChange={e=>{setSource(e.target.value);setMessage('');}}/>:
+        <textarea className="textarea" rows={5} aria-label="JSON" placeholder={t('粘贴 JSON')}
+          disabled={reading} value={source} onChange={e=>{setSource(e.target.value);setMessage('');}}/>}
+      <small>{t('清单需包含 tcpStun 和 mqtt 数组，最大 32 KB。')}</small>
+      <div><button type="button" className="btn btn-primary" disabled={!source.trim() || disabled || c.testing || reading}
+          onClick={importList}>{t('导入候选清单')}</button></div>
       {source && (disabled || c.testing) && <small>{t('请等待服务在线且测速结束后导入。')}</small>}
       {message && <small role="status">{message}</small>}
       {!!rows.length && <>

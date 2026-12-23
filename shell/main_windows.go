@@ -393,6 +393,7 @@ func (a *app) serveUI() (string, error) {
 	fsrv := http.FileServer(http.FS(sub))
 	mux := http.NewServeMux()
 	mux.HandleFunc("/native/language", setLanguage(ln.Addr().String()))
+	mux.HandleFunc("/native/server-list", serverListByPath(ln.Addr().String()))
 	mux.HandleFunc("/native/guarded-tun", func(w http.ResponseWriter, r *http.Request) {
 		host := ln.Addr().String()
 		if r.Host != host || r.Header.Get("Origin") != "http://"+host {

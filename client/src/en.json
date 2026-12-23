@@ -1,4 +1,10 @@
 {
+  "路径导入": "Import by path",
+  "文本导入": "Import text",
+  "本地文件路径": "Local file path",
+  "清单需包含 tcpStun 和 mqtt 数组，最大 32 KB。": "Include tcpStun and mqtt arrays. Maximum size is 32 KB.",
+  "无法读取清单，请检查本地 JSON 文件路径和内容。": "Cannot read the list. Check the local JSON file path and contents.",
+  "清单无效，请粘贴完整的 JSON 内容。": "Invalid list. Paste the complete JSON document.",
   "连接设置": "Connection settings",
   "连接设置保存失败": "Could not save connection settings",
   "请选择 JSON 候选清单": "Select a JSON server list",
