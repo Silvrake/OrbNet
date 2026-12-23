@@ -1,0 +1,5 @@
+1 ICON "orbnet.ico"
+1 24 "orbnet.manifest"
+
+#define ORBNET_EXE "OrbNet.exe"
+#include "../src/windows-version.rc"

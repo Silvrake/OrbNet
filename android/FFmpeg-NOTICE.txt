@@ -1,0 +1,7 @@
+OrbNet includes FFmpeg 8.1.4, copyright the FFmpeg developers, under LGPL 2.1 or later.
+The unmodified source is https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+The JNI bridge decoder.c and build scripts in this directory may be used, modified
+and redistributed under LGPL 2.1 or later. To relink, set ANDROID_NDK_HOME to
+NDK r27c on Linux and run bash link-decoder.sh "$(bash ffmpeg.sh)" liborbvideo.so.
+Replace lib/arm64-v8a/liborbvideo.so in the APK, zipalign and sign with your key.
+Reverse engineering for debugging such modifications is permitted.

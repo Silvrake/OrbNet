@@ -1,0 +1,254 @@
+[简体中文](README.md) · [English](README.en.md)
+
+# OrbNet — decentralized peer-to-peer networking
+
+OrbNet connects devices across networks over encrypted peer links. Windows, macOS and Android share a networking core. Applications can keep using the same virtual IPv4 address even when the connection switches to IPv6.
+
+**Choosing a version.** The stable desktop release is **2.1.0**. Windows **2.1.1 Test2** is for testing. Local builds use the Test-local suffix. The Android release link points to 0.9.22 alpha and this tree builds 0.9.23-alpha.
+
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [GPL-3.0-only](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Source archive contents](SOURCE_SNAPSHOT.md)
+
+**Contents**　[Build](#build-from-source) · [Downloads](#downloads-and-upgrades) · [Windows testing](#windows-test-build) · [Connectivity](#direct-connections-and-relays) · [Logs](#logs-and-settings) · [Features](#core-features) · [Roadmap](#mesh-networking-roadmap) · [Acceptance tests](#network-acceptance-matrix) · [Planned PWA](#browser-pwa-and-webrtc-gateway) · [Layout](#repository-layout)
+
+## Build from source
+
+Install the tools below and run the command for your platform from the source root. The first build needs internet access. Development builds require no personal signing certificate. The [build guide](BUILD.md) includes SDK overrides and troubleshooting.
+
+| Target | Command | Output relative to the extracted source ZIP |
+| --- | --- | --- |
+| Windows x64 | `bash build.sh windows` | `release/OrbNet-Setup-2.1.1-Test-local-x64.exe` |
+| Android ARM64 | `bash build.sh android` | `release/android/OrbNet-Android-arm64-debug.apk` |
+| macOS arm64 | `bash build.sh macos` | `OrbNet-output.*/OrbNet.pkg` |
+
+Builds run directly in the checkout or extracted ZIP. Development builds use original three-node icons, a new Spider compatibility interface and a separate debug identity. No plugins are bundled. Desktop builds verify downloads of Mihomo v1.19.35 and [DB-IP Lite](https://db-ip.com/). Windows also downloads Wintun 0.14.1. Country-based routing may differ from GeoLite2.
+
+Use the desktop sidebar or Android settings to select System, Simplified Chinese or English. Save edits before switching. The interface reloads and remembers your choice. Technical logs and third-party content may remain in their original language.
+
+- Windows and Android require Linux x86_64 or WSL2, Bash, Python 3.9+, curl 7.71+, CMake, Make, GNU coreutils and Go 1.27.4. Windows also needs MinGW-w64 x64 GCC, windres, NSIS 3, Node 22 and npm 10.
+- Android additionally requires JDK 17, SDK 35, Build Tools 35.0.0, NDK r27c, tar, xz and flock. Set `JAVA_HOME` and `ANDROID_HOME`. The build verifies FFmpeg 8.1.4 against a pinned SHA-256 before compiling it. WSL can fall back to Windows system curl.exe. See the build guide for offline preparation.
+- macOS requires Apple Silicon, macOS 13+, Xcode command line tools and SDK, CMake, Python 3.9+, curl, Node 22 and npm 10. By default the app uses an ad hoc signature and the installer is unsigned and unnotarized.
+
+Development builds have passed Windows compilation, NSIS extraction, Android compilation, APK signature verification and payload checks under WSL2. Installation, upgrades, live WAN changes and third-party plugins remain untested. Only the Mac frontend and resources have been checked. Native compilation and package verification require Apple Silicon.
+
+```bash
+python3 tools/check-build.py windows
+python3 tools/check-build.py android
+node android/tests/DetectTest.js
+node android/tests/MediaLibraryTest.js
+```
+
+## Downloads and upgrades
+
+**[Download desktop v2.1.0 and verify its SHA-256](https://gitee.com/wdsawd/orbnet/releases/tag/v2.1.0)**
+
+| Platform | Release | Notes |
+| --- | --- | --- |
+| Windows x64 | `OrbNet-Setup-2.1.0-x64.exe` | Administrator privileges required. Mesh and Clash connections briefly stop during upgrades. |
+| macOS 13+ · Apple Silicon | `OrbNet-2.1.0-arm64.pkg` | Unsigned, unnotarized installer. Arm64 only. |
+| Android 8.0+ · ARM64 | [0.9.22 alpha APK and SHA-256](https://gitee.com/wdsawd/orbnet/releases/tag/android-v0.9.22-alpha) | Single APK with in-app networking by default. [Android guide](android/README.md) |
+
+Android 0.9.22 plays live and on-demand HLS, offers quality selection and supports authorized AES-128 segments. On-demand speeds are 0.5×, 0.75×, 1×, 1.25×, 1.5× and 2×. A compact FFmpeg build takes over if system decoding fails. You can also switch manually. Live streams and casting have no speed controls. FTP folders and the media library share a thumbnail cache.
+
+Windows and macOS share the console and Mihomo (Clash Meta) profile manager. Mac supports a mixed HTTP/SOCKS5 port and the system proxy. The mesh uses a separate utun. Global Clash TUN and the loop prevention helper are Windows-only.
+
+When upgrading a Mac debug build in your home directory, quit it from the menu bar, check that the system proxy has been restored and open `/Applications/OrbNet.app`. Keep the identity and settings in `~/.orbnet`. Import a trusted profile and test the local proxy before enabling the system proxy. See the [macOS guide](macos/README.md).
+
+## Windows test build
+
+**2.1.1 Test2** is for Windows x64 testing. Check the matching `.sha256` before installing the unsigned `OrbNet-Setup-2.1.1-Test2-x64.exe`. The stable link still points to 2.1.0.
+
+- **Shared public IPs.** Sessions use authenticated identities. Endpoints match on both IP and port. Authenticated IPv4 roaming retires only that peer’s old endpoint candidates. Relayed packets must come from a uniquely identifiable, verified direct relay.
+- **Mapping changes.** A public IP or port change observed by STUN triggers fresh announcements and probes even if the interface address remains unchanged. Recovery backs off per peer from 5 to 160 seconds. Extra STUN refreshes share a budget. One offline peer cannot reset the primary socket.
+
+### Experimental alternate IPv4 UDP port
+
+Windows only, **off by default**. Exit the application completely and run both commands in one PowerShell session. Adjust the installation path if needed.
+
+```powershell
+$env:ORBNET_EXPERIMENTAL_ALT_IPV4 = '1'
+Start-Process -FilePath "$env:ProgramFiles\OrbNet\OrbNet.exe"
+```
+
+To disable it, exit the client, run `Remove-Item Env:ORBNET_EXPERIMENTAL_ALT_IPV4` and restart. Only processes inheriting the variable are affected.
+
+When the primary mapping is stable, a relay session works and direct attempts keep failing, each daemon can allocate one alternate port. It runs STUN separately and advertises the candidate only to the target. Only that peer switches after an encrypted round trip succeeds. The relay stays active during verification. The alternate port is released on a 12-second timeout. Attempts are at least 30 seconds apart globally and 180 seconds apart per peer. Offline peers without a working relay cannot trigger this experiment.
+
+### Test2 verification scope
+
+The same unpacked Windows daemon passed four consecutive full self-tests. Loopback tests covered multiple ports on one IP, port reuse, primary port loss for one peer, alternate path switching, retaining the relay on failure and keeping other peers connected. NAT policy and mock Wintun tests passed. Real WAN reconnections, mixed versions, upgrades and physical Mac and Android devices remain to be verified.
+
+## Highlights of 2.1.0
+
+- **IPv6 direct links.** Upgrade both peers. With global IPv6 addresses and bidirectional UDP, the console can report a direct IPv6 connection. IPv4 and relays remain available.
+- **Network changes.** After Wi-Fi, cellular or local address changes, the client refreshes candidates and repeats the handshake. It probes new addresses even while the other end holds an old session.
+- **NAT detection.** Desktop clients compare public IP and port across STUN responses in a round. A single response leaves the NAT type unknown.
+- **Android 0.9.14 companion changes.** In-app FTP can reach shared subnets through a gateway. Private cellular addresses no longer count as local LANs. On overlapping Wi-Fi networks, original addresses favor local devices. Use the gateway’s mapped addresses for remote devices.
+
+## Direct connections and relays
+
+1. MQTT exchanges candidates. STUN discovers public IPv4 mappings. A peer appears online only after a successful peer handshake.
+2. Peers can probe IPv4 and IPv6 candidates. The IPv4 cache holds up to 12 entries and evicts older unverified addresses first. Windows skips probes that loop through its own OrbNet adapter.
+3. If direct attempts fail, the client tries a relay-enabled member with direct links to both peers. While the relay handshake is pending and direct links are allowed, direct attempts run in parallel at most once every 3 seconds. Once relayed, the client retries direct connectivity roughly every 60 seconds.
+
+Check the desktop device list or compare `GET /api/peers` at both ends. A direct IPv6 connection reports `link_mode` as `wan_direct` and an `endpoint` like `[IPv6]:port`. For `relayed`, check `relay_via_name`.
+
+## Logs and settings
+
+Under **Logs and settings → Mesh debug**, enable logging for 10 minutes or turn on persistent debugging. Both are off by default. Persistent mode saves `debug` in the local `node.json` across restarts. Turn it off to stop sampling. Filter the last 128 entries by peer, IP or keyword and copy as needed. Redact addresses, ports and peer identifiers before sharing.
+
+| Step | What to look for |
+| --- | --- |
+| Exchange | `candidate tx` means submitted for publication, `candidate rx` means received and `usable=yes` means local address and route checks passed. |
+| Selection | `Path` records candidate count, attempts, choice and reason. For `choice=relay`, check `via`. |
+| Relay handshake | Compare time, `src` and `dst` at the initiator, relay and recipient. H1 requests a handshake and H2 replies. `check-forward` precedes forwarding checks. `action=local` delivers locally. |
+| Send and receive | `sendto` matching `requested` only proves the local system accepted the datagram. Check remote receipt, `drop` reasons, replies and session state. Repeated events are rate-limited, so log counts differ from packet counts. |
+| Direct recovery | Check `direct-retry` and handshake verification. Confirm both paths, ping virtual addresses and test real traffic. |
+
+Local IPC `GET /api/logs` returns `debug`, `debug_persistent`, `debug_until_ms` and logs. Send JSON to `POST /api/logs/debug` using `{"enabled":true}` for temporary logging, `{"enabled":true,"persistent":true}` for persistent logging or `{"enabled":false}` to stop.
+
+On Windows, **Disconnect mesh (keep Clash)** retains membership. Use **Reconnect** to resume. The TUN card and tray invoke the same loop prevention helper. With confirmation it temporarily disables IPv4 forwarding on physical uplinks and restores it when TUN stops. Consider the impact on other members before changing a shared uplink.
+
+## Core features
+
+1. **Peer networking.** Existing members can communicate over reachable direct or relay paths while administrators are offline. Sessions depending on a sole relay need another route if it leaves.
+2. **Mihomo profiles and five layers of mesh bypass.**
+   - Import multiple `.yaml`, `.yml`, `.txt` or `.conf` files via picker or drag and drop. Remote subscriptions support custom names, Clash Verge, Mihomo, CFW and v2rayN user agents, scheduled refreshes, updates via the current proxy, quota and expiry from `Subscription-Userinfo`, and Base64 lists.
+   - Paste URLs, deep links, YAML or shared nodes. Offline conversion handles VLESS with REALITY/Vision, VMess, Trojan, Shadowsocks, Hy2/Hysteria2, TUIC and SOCKS5. It creates `PROXY` and automatic latency-based `AUTO` groups. Import with `clash://`, `mihomo://` or `orbnet://`, switch profile cards and edit YAML in the console.
+   - **Process rules.** `PROCESS-NAME,orbnetd.exe,DIRECT` and UDP port rules request direct egress. TUN may still intercept packets first. Check OS routes and actual traffic.
+   - **Priority rules.** OrbNet puts `IP-CIDR,<virtual_cidr>,DIRECT,no-resolve` and rules for the mesh (such as `100.96.0.0/16`), original and mapped gateway networks (such as `100.81.x.x/24`) and connected peers’ physical addresses at the top of `rules:`. Topology changes reload Clash.
+   - **TUN exclusions.** `tun.route-exclude-address` keeps mesh and gateway networks out of TUN capture at the OS routing layer.
+   - **Candidate filtering.** `orbnetd` excludes Meta, Mihomo and Clash adapters and the `198.18.0.0/15` Fake-IP range when collecting LAN candidates.
+   - **Windows system proxy.** OrbNet adds `100.96.*` and gateway networks to `ProxyOverride` and refreshes WinInet.
+3. **Offline trust and deterministic sync.** An Ed25519 root issues and revokes administrator certificates. Administrators sign member certificates, join permits, revocations, network settings and `K_net` key boxes. Store the exported `orbroot1-...` recovery code offline. Local private keys use Argon2id and ChaCha20-Poly1305. Concurrent changes converge by version, timestamp and then signature bytes, with revocations taking precedence.
+4. **Presigned invitations and encrypted relays.** An `orbnet2-` invitation lets a member join through any online contact while the administrator is offline. Admission finalizes when the administrator returns. Conflicting uses of a single-use invitation suspend both sides. Relays forward Type 5 ciphertext without reading it. Background probes switch back to direct links when possible.
+5. **Windows adapter and access control.** OrbNet dynamically loads `wintun.dll`, creates an OrbNet adapter and sets firewall rules. If a shared subnet overlaps a local network, only the mapped subnet is installed and NETMAP translates it. The receiver enforces protocol and port ACLs.
+
+## Mesh networking roadmap
+
+**Released in 2.1.0.** Native clients support IPv4 and IPv6 UDP direct links, candidate refresh and new handshakes after network changes, and single-hop relays. Existing `INTRO` messages assist candidate exchange and hole punching. They do not forward application traffic along a chain of introductions.
+
+**In testing for 2.1.1.** Isolation of peers sharing a public IP, mapping refresh and the Windows alternate port experiment are in the source. See the [Windows test build](#windows-test-build).
+
+### Implementation order
+
+All items below are planned, in dependency order.
+
+1. **Broaden recovery testing.** Test WAN reconnects, port reuse and alternate port switching behind real NATs. Evaluate alternate paths without a relay, randomized backoff, macOS support and Android VPN socket protection.
+2. **Race TCP and UDP direct connections.** Maintain separate IPv4 and IPv6 candidates for both protocols. Try conventional TCP connections and simultaneous open. Bound concurrency, timeouts and retries. Use the first authenticated path and cancel redundant attempts. Negotiate capabilities first so older clients can keep using UDP.
+3. **Correct relay selection and add TCP fallback.** Today a penalty score can still select a relay with no known link to the target. Verify both legs and forwarding permissions before ranking by quality. Temporarily exclude failed candidates and try alternatives. If UDP is blocked and direct TCP fails, both peers must reach the same authorized relay over TCP for single-hop fallback. Report an unreachable destination if none is available.
+4. **Dynamic multi-hop relays.** In this example only adjacent nodes connect. A and D share no single relay. If B and C can both forward, traffic can travel in either direction.
+
+   ```text
+   A → B → C → D
+       relay relay
+   ```
+
+   Allow at most **three relays** per path by default. Authenticate topology announcements and check freshness. Select by latency, loss, load and hop count. Enforce permissions and rate limits at each hop, with end-to-end payload encryption. Track visited nodes and cap hops to prevent loops. Fail over immediately on a break or back off if no route exists. Switch back only after a shorter or direct path stays stable. Only capable nodes participate in multi-hop forwarding. Mixed versions retain direct and single-hop options.
+
+### Network acceptance matrix
+
+These are future acceptance criteria. See [Test2 verification scope](#test2-verification-scope) for completed isolated tests.
+
+| Scenario | Expected result |
+| --- | --- |
+| Peers share a public IP and another peer reuses an old port | Sessions stay separate. Late packets cannot assume a new identity or cross sessions. |
+| Switch Wi-Fi and cellular or change only the public mapping | STUN refreshes, peers reannounce, old candidates expire and communication resumes. |
+| Repeated hole-punch failures behind real NATs, with and without a relay | Check backoff and port rotation. Keep traffic flowing via the relay or reconnect automatically when the network recovers. Cover Windows, macOS and Android. |
+| Concurrent dual stack, simultaneous TCP open and mixed versions | Independent candidates stop retrying after a winner. Older clients retain their existing paths. |
+| One-sided relay reachability or stale topology | Skip invalid relays, try viable ones and avoid false online status. |
+| UDP blocked and no direct TCP | Use a shared TCP relay if available. Report unreachable if neither that nor a multi-hop route exists. |
+| Break B–C and restore a shorter route | Fail over or back off, then switch back without oscillation once stable. |
+| Forged topology, unauthorized access, limits or loops | Reject invalid announcements and forwarding. Enforce rate limits and keep plaintext hidden from relays. |
+
+## Browser PWA and WebRTC gateway
+
+**Planned, not deployed.** Native nodes already exchange candidates over MQTT and support IPv4, IPv6 and member relays. The proposed browser gateway would expose selected services only when enabled on a Windows or macOS member. Subnet sharing and relay permissions would not enable browser access automatically.
+
+For example, an iPhone on 5G could open Safari or a Home Screen app, pair with a Mac M5 at home and browse shared FTP folders or play videos. If the phone cannot reach the Mac directly, another paired home computer that can reach it could serve as a gateway. Access to a different member’s photo album would require both a route and explicit permission for that album.
+
+```text
+HTTPS static site ── pages, scripts and icons ──→ browser PWA
+Signaling   PWA ←── two MQTT over WSS channels ──→ gateway
+Traffic     PWA ←── WebRTC DataChannel ──→ gateway ──┬─ allowed local services
+                                                    └─ native OrbNet mesh → authorized member
+```
+
+### Installation, pairing and authorization
+
+- Keep frontend source in the Gitee repository and deploy a fixed commit to a static HTTPS site. Evaluate EdgeOne Pages CLI first and Cloudflare Pages as an alternative. Use a Web App Manifest for installation and test Add to Home Screen on iPhone. Cache only the versioned app shell in the service worker. Prompt for updates, wait for transfers to finish, then switch versions and discard stale caches. Only the interface opens offline.
+- Leave the gateway off by default. Have the desktop generate a short-lived single-use QR code. After scanning, verify device names and fingerprints on both ends and confirm on the desktop to bind the device public key. On reconnect, verify signed challenges and bind the SDP DTLS fingerprint to the current session and paired identity. Keep private keys, FTP credentials and long-lived tokens out of static files and builds.
+- Issue short-lived grants scoped to device, destination, service, directory and operation. Check every request and default to read-only. Require renewed permission after expiry and terminate sessions on revocation. Accept only allowlisted resource IDs and normalized paths. Prevent directory traversal, arbitrary internal destinations and open proxy use.
+
+### Signaling, routing and recovery
+
+1. **Two signaling channels.** Exchange presence, SDP offers and answers and trickled ICE candidates across two MQTT over WSS endpoints. Keep files and video off both channels. Use short-lived credentials and restricted topics, deduplicate by session and message IDs, discard stale rounds and fail over if one endpoint fails. Native MQTT currently uses TCP. Both WSS endpoints still need checks for addresses, certificates, authentication and topic permissions.
+2. **Direct paths first.** Evaluate Pion for terminating WebRTC at the gateway. Map DataChannel requests to local services or targets reached through virtual OrbNet addresses. Use ICE to check IPv6 and IPv4 and STUN to discover public mappings. Select gateways by authorization, reachability, latency and load, favoring the target itself. Try an ICE restart after network changes. On timeout or gateway loss, reroute, reauthorize and resume.
+3. **Show both legs.** A direct phone-to-gateway link still consumes gateway bandwidth, and the second leg may need a member relay. If no suitable gateway is directly reachable, a configured TURN server can relay WebRTC traffic using short-lived credentials at added bandwidth cost and latency. TURN cannot repair the gateway-to-target path. When all routes fail, show “No reachable path,” identify the failed leg and offer a retry.
+
+### Initial services and browser limits
+
+- **FTP and thumbnails.** Keep credentials on the gateway. Page through folders and generate thumbnails on demand. Transfer chunks by offset, using DataChannel `bufferedAmount` and low-water events for flow control. Check file versions before resuming from the acknowledged offset and prompt to restart changed files.
+- **On-demand video.** Bound read-ahead around playback. Cancel obsolete requests on seek and rebuffer near an indexed keyframe. Check container, codec and segmented playback support separately. Offer a download or native playback if unsupported.
+- **Optional extensions.** Consider authorized Clash status and preset changes, plus browsing and playing approved TVBox sources. Browsers cannot provide a device-wide VPN. Screen lock or backgrounding may suspend connections. Recheck and recover sessions on return.
+
+### Phases and acceptance tests
+
+- [ ] **Entry points.** Test installation, cache upgrades and pairing in desktop Chrome and on an iPhone using Safari over 5G. Disconnect each MQTT endpoint separately and ensure new sessions still work. Duplicate or expired signaling must not create sessions.
+- [ ] **Paths.** Test IPv6, IPv4, alternate gateways, TURN and total failure on Windows and macOS gateways. Compare the selected ICE pair with native `/api/peers` and label both legs. Measure recovery time and failures during Wi-Fi and 5G handovers, screen lock and gateway shutdown.
+- [ ] **Permissions and performance.** Reject unpaired, expired, revoked, out-of-scope and traversal requests. Compare resumed file hashes. Test thumbnails, seeking and unsupported formats. Using the same file across routes, measure first-frame time, stalls, throughput, peak memory and relay traffic before setting performance thresholds and optional scope.
+
+## Repository layout
+
+- `android/` contains the client, in-app network stack, browser, player and FTP manager.
+- `src/` contains the C daemon, including identity, handshake, state, invitations, sync, MQTT, rendezvous, ACL, direct paths, relay, Windows TUN, Clash, IPC, node management and self-tests.
+- `macos/` contains the Apple Silicon client, console, utun helper and packaging scripts. See the [utun experiment](tools/utun-m0/README.md).
+- `bin/` holds runtime files such as `orbnetd.exe`, `wintun.dll` and `clash-core.exe` (Mihomo v1.19.35).
+- `client/` contains the React and Vite console with mesh controls, proxy selection, speed tests, subscriptions, routing previews and administration. `client/electron/` remains for debugging.
+- `shell/` contains the Go and WebView2 shell, `OrbNet.exe` (about 8 MB). It embeds the interface, supervises the daemon and handles tray controls, single-instance startup and deep links.
+- `cmake/mingw-w64.cmake` defines the cross-compilation toolchain for Linux.
+- `client/build-res/` contains `icon.ico` and the NSIS script `orbnet.nsi`.
+- `build-release.sh` packages Windows builds under `release/`.
+- `start-orbnet*.bat` is deprecated and retained only for debugging.
+
+## Windows installer
+
+Stable distributions use an NSIS installer named `release/OrbNet-Setup-<version>-x64.exe`.
+
+- Choose the installation directory (default `C:\Program Files\OrbNet`), Start menu and desktop shortcuts, and optional startup via a scheduled task with highest privileges.
+- The roughly 23 MB installer includes the Go and WebView2 shell without Electron or Chromium. Its `requireAdministrator` manifest triggers UAC for Wintun, firewall and route management.
+- The shell launches the daemon and restarts it after unexpected exits. The installation directory contains `orbnetd.exe`, `wintun.dll`, `clash-core.exe` and `country.mmdb` alongside `OrbNet.exe`.
+- The interface uses system WebView2, included with Windows 11 and available with Edge on Windows 10. It falls back to the default browser when unavailable.
+- Setup registers `orbnet://` links and an Apps and Features uninstall entry. Installation and removal stop OrbNet, the daemon and the proxy core.
+- Uninstallation preserves keys, mesh state and profiles under `%APPDATA%\orbnet-windows-client\mesh_data`.
+
+### Build an installer on Linux
+
+```bash
+bash build.sh windows
+```
+
+Development builds create a Test-local installer and a portable directory at `release/app/`. The Windows entry point calls `bash build-release.sh`. Use `SKIP_DAEMON=1` only with a compatible existing daemon. Building does not install the product.
+
+### Regenerate application icons
+
+The SVG lives at `client/src/orbnet.svg`. Normal builds use the generated icons. After editing the artwork, run the following from the root. Maintain the Android vector separately.
+
+```bash
+kit=$(mktemp -d)
+npm install --prefix "$kit" --no-save --ignore-scripts @resvg/resvg-js@2.6.2
+NODE_PATH="$kit/node_modules" node tools/build-icons.cjs
+```
+
+## Native Windows development and self-tests
+
+Build and test the core separately in an x64 developer shell with MSVC initialized. The older Electron debugging entry point requires separate dependencies in client. Use WSL2 as described above for the complete desktop build.
+
+```powershell
+cmake -S . -B build_next -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
+cmake --build build_next
+.\bin\orbnetd.exe --selftest
+```
+
+## License and collaboration
+
+OrbNet’s own code is licensed under [GNU GPL version 3 only](LICENSE) (SPDX-License-Identifier: GPL-3.0-only). Third-party code, assets and separately licensed files retain their notices and terms. Read the [contribution guide](CONTRIBUTING.md) and [third-party notices](THIRD_PARTY_NOTICES.md) before contributing. Report vulnerabilities privately through the [security process](SECURITY.md).

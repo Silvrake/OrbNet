@@ -1,0 +1,26 @@
+#ifndef ORBNET_EXE
+#define ORBNET_EXE "orbnetd.exe"
+#endif
+1 VERSIONINFO
+FILEVERSION 2,1,1,0
+PRODUCTVERSION 2,1,1,0
+FILEFLAGS 2
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "ProductName", "OrbNet"
+   VALUE "FileDescription", "OrbNet Test"
+   VALUE "OriginalFilename", ORBNET_EXE
+   VALUE "FileVersion", "2.1.1.0"
+   VALUE "ProductVersion", "2.1.1"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END
