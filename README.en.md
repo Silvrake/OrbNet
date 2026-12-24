@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">OrbNet</h1>
-<p align="center"><strong>Encrypted peer-to-peer networking across networks</strong></p>
+<p align="center"><strong>Open-source P2P networking for your computers and phone</strong></p>
 <p align="center">Windows · macOS · Android &nbsp; | &nbsp; <a href="LICENSE">GPL-3.0-only</a></p>
 <p align="center"><a href="README.md">简体中文</a> · <a href="README.en.md">English</a></p>
 
@@ -11,7 +11,11 @@
 
 ---
 
-Connect to an office PC from Windows, switch proxies from the Mac menu bar, or browse a home FTP library on Android. OrbNet connects devices across networks over encrypted links. Applications can keep using the same virtual IPv4 address even when the underlying link switches to IPv6.
+Want to watch a video stored on your home computer while traveling? Join your phone and computer to the same OrbNet network. On Android, connect to your existing FTP server using the computer’s virtual IP, scan the folder and tap a video to play it.
+
+Use the same address for remote desktop or a self-hosted website. OrbNet tries encrypted peer connections first and can use an authorized member as a relay. Your virtual IPv4 address stays the same even when the underlying link switches to IPv6.
+
+**Help test real networks.** Try connecting over home broadband and mobile data. Share the platforms, versions, connection type and time to first connection in [GitHub Issues](https://github.com/Silvrake/OrbNet/issues). Remove public IPs, invitations and device IDs. [Report security issues privately](SECURITY.md).
 
 ## Platforms
 

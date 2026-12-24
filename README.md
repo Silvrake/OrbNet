@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">OrbNet</h1>
-<p align="center"><strong>跨网络，加密直连你的设备</strong></p>
+<p align="center"><strong>让电脑和手机跨网络互访的开源 P2P 组网工具</strong></p>
 <p align="center">Windows · macOS · Android &nbsp; | &nbsp; <a href="LICENSE">GPL-3.0-only</a></p>
 <p align="center"><a href="README.md">简体中文</a> · <a href="README.en.md">English</a></p>
 
@@ -11,7 +11,11 @@
 
 ---
 
-用 Windows 远程访问办公室电脑，在 Mac 菜单栏切换代理，或用 Android 手机浏览家中 FTP 媒体库。OrbNet 通过加密连接把不同网络里的设备加入同一个虚拟网络。即使底层链路切换到 IPv6，应用仍可沿用原来的虚拟 IPv4 地址。
+出门后，想用手机看家里电脑上的视频？把手机和电脑加入同一个 OrbNet 网络，在 Android 客户端用电脑的虚拟 IP 连接已开启的 FTP 服务，就能浏览目录、扫描媒体、点开播放。
+
+同一个虚拟 IP 也能用于远程桌面和自建网页。OrbNet 优先尝试加密直连，直连受限时可由获授权的在线成员中转。底层链路切换到 IPv6 后，应用仍可沿用原来的虚拟 IPv4 地址。
+
+**欢迎参与跨网络实测**　试试在家庭宽带和手机移动网络之间连接。欢迎在 [GitHub Issues](https://github.com/Silvrake/OrbNet/issues) 分享两端平台、版本、连接方式和首次连通耗时。请隐去公网 IP、邀请码和设备标识。安全问题请走[私密报告渠道](SECURITY.md)。
 
 ## 多端体验
 
