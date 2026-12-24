@@ -57,17 +57,17 @@ Use the same address for remote desktop or a self-hosted website. OrbNet tries e
 
 [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Source snapshot](SOURCE_SNAPSHOT.md)
 
-**Versions**　Windows 2.2.12 is available to mesh members. Android source is at 0.9.30-alpha (versionCode 61).
+**Versions**　Windows 2.2.12 ImportFix is available on GitHub. Android source is at 0.9.30-alpha (versionCode 61).
 
 ## Downloads and upgrades
 
 [Download source ZIP](https://github.com/Silvrake/OrbNet/archive/refs/heads/master.zip) · [Build guide](BUILD.md)
 
-GitHub currently hosts source code only. The Windows installer is distributed separately to mesh members.
+**[Windows x64 installer and SHA-256 checksum](https://github.com/Silvrake/OrbNet/releases/tag/v2.2.12-importfix)** · The installer is unsigned. macOS and Android are available as source on GitHub.
 
 | Platform | Release | Notes |
 | --- | --- | --- |
-| Windows x64 | `OrbNet-Setup-2.2.12-x64.exe` | Administrator privileges required. Mesh and Clash connections briefly stop during upgrades. |
+| Windows x64 | [OrbNet-Setup-2.2.12-ImportFix-x64.exe](https://github.com/Silvrake/OrbNet/releases/download/v2.2.12-importfix/OrbNet-Setup-2.2.12-ImportFix-x64.exe) | Administrator privileges required. Mesh and Clash connections briefly stop during upgrades. |
 | macOS 13+ · Apple Silicon | `OrbNet-2.1.0-arm64.pkg` | Unsigned, unnotarized installer. Arm64 only. |
 | Android 8.0+ · ARM64 | 0.9.30-alpha (source) | Single APK with in-app networking by default. [Android guide](android/README.md) |
 

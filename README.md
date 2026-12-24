@@ -57,17 +57,17 @@
 
 [安全报告](SECURITY.md) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码包范围](SOURCE_SNAPSHOT.md)
 
-**版本说明**　Windows 2.2.12 面向组网成员发布。Android 源码版本为 0.9.30-alpha（versionCode 61）。
+**版本说明**　Windows 2.2.12 导入修订版已公开发布。Android 源码版本为 0.9.30-alpha（versionCode 61）。
 
 ## 下载与升级
 
 [下载源码 ZIP](https://github.com/Silvrake/OrbNet/archive/refs/heads/master.zip) · [构建指南](BUILD.md)
 
-GitHub 当前仅提供源码。Windows 安装包由组网下载站向成员单独提供。
+**[Windows x64 安装包与 SHA-256 校验文件](https://github.com/Silvrake/OrbNet/releases/tag/v2.2.12-importfix)** · 安装包未签名。macOS 和 Android 当前在 GitHub 提供源码。
 
 | 平台 | 版本与安装包 | 使用提示 |
 | --- | --- | --- |
-| Windows x64 | `OrbNet-Setup-2.2.12-x64.exe` | 需要管理员权限。升级时组网和 Clash 会短暂中断。 |
+| Windows x64 | [OrbNet-Setup-2.2.12-ImportFix-x64.exe](https://github.com/Silvrake/OrbNet/releases/download/v2.2.12-importfix/OrbNet-Setup-2.2.12-ImportFix-x64.exe) | 需要管理员权限。升级时组网和 Clash 会短暂中断。 |
 | macOS 13+ · Apple Silicon | `OrbNet-2.1.0-arm64.pkg` | 安装包未签名、未公证。仅提供 arm64 版本。 |
 | Android 8.0+ · ARM64 | 0.9.30-alpha (源码) | 单 APK，默认仅在应用内组网。[构建与使用说明](android/README.md) |
 
