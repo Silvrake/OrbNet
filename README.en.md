@@ -57,19 +57,19 @@ Use the same address for remote desktop or a self-hosted website. OrbNet tries e
 
 [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Source snapshot](SOURCE_SNAPSHOT.md)
 
-**Versions**　Windows 2.2.12 ImportFix is available on GitHub. Android source is at 0.9.30-alpha (versionCode 61).
+**Versions**　Windows 2.2.12 ImportFix is available on GitHub. macOS 2.2.9 and Android 0.9.30-alpha (versionCode 61) are also available.
 
 ## Downloads and upgrades
 
 [Download source ZIP](https://github.com/Silvrake/OrbNet/archive/refs/heads/master.zip) · [Build guide](BUILD.md)
 
-**[Windows x64 installer and SHA-256 checksum](https://github.com/Silvrake/OrbNet/releases/tag/v2.2.12-importfix)** · The installer is unsigned. macOS and Android are available as source on GitHub.
+**[Windows x64 installer and SHA-256 checksum](https://github.com/Silvrake/OrbNet/releases/tag/v2.2.12-importfix)** · The installer is unsigned. Each release includes a SHA-256 checksum.
 
 | Platform | Release | Notes |
 | --- | --- | --- |
 | Windows x64 | [OrbNet-Setup-2.2.12-ImportFix-x64.exe](https://github.com/Silvrake/OrbNet/releases/download/v2.2.12-importfix/OrbNet-Setup-2.2.12-ImportFix-x64.exe) | Administrator privileges required. Mesh and Clash connections briefly stop during upgrades. |
-| macOS 13+ · Apple Silicon | `OrbNet-2.1.0-arm64.pkg` | Unsigned, unnotarized installer. Arm64 only. |
-| Android 8.0+ · ARM64 | 0.9.30-alpha (source) | Single APK with in-app networking by default. [Android guide](android/README.md) |
+| macOS 13+ · Apple Silicon | [macOS 2.2.9 · PKG](https://github.com/Silvrake/OrbNet/releases/tag/macos-v2.2.9) | Unsigned, unnotarized installer. Arm64 only. |
+| Android 8.0+ · ARM64 | [Android 0.9.30 Alpha · APK](https://github.com/Silvrake/OrbNet/releases/tag/android-v0.9.30-alpha) | Single APK with in-app networking by default. [Android guide](android/README.md) |
 
 Android 0.9.22 plays live and on-demand HLS, offers quality selection and supports authorized AES-128 segments. On-demand speeds are 0.5×, 0.75×, 1×, 1.25×, 1.5× and 2×. A compact FFmpeg build takes over if system decoding fails. You can also switch manually. Live streams and casting have no speed controls. FTP folders and the media library share a thumbnail cache.
 

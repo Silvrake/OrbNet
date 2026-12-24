@@ -2,7 +2,7 @@
 
 下载站测试包沿用已发布 0.9.22 alpha 的签名，包名为 `net.orbnet.mobile`。不同证书签名的本地调试包无法直接覆盖升级。请先备份身份与配置，避免因卸载丢失数据。
 
-[下载源码 ZIP](https://github.com/Silvrake/OrbNet/archive/refs/heads/master.zip) · [Android 构建指南](../BUILD.md)
+[Android 0.9.30 Alpha · APK](https://github.com/Silvrake/OrbNet/releases/tag/android-v0.9.30-alpha) · [下载源码 ZIP](https://github.com/Silvrake/OrbNet/archive/refs/heads/master.zip) · [Android 构建指南](../BUILD.md)
 
 点播时点进度条右上方的「1×」，可选 0.5×、0.75×、1×、1.25×、1.5×、2×。两种解码器均请求保持原音调。暂停时可预选倍速，恢复后生效。拖动、切换清晰度或解码器沿用本次倍速，新视频从 1× 开始。直播等时长未知的流及 DLNA 投屏不提供倍速控制。系统支持范围取决于设备，高倍速软件播放受 CPU 和网络吞吐量限制。
 

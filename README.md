@@ -57,19 +57,19 @@
 
 [安全报告](SECURITY.md) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码包范围](SOURCE_SNAPSHOT.md)
 
-**版本说明**　Windows 2.2.12 导入修订版已公开发布。Android 源码版本为 0.9.30-alpha（versionCode 61）。
+**版本说明**　Windows 2.2.12 导入修订版已公开发布。macOS 2.2.9，Android 0.9.30-alpha（versionCode 61）。
 
 ## 下载与升级
 
 [下载源码 ZIP](https://github.com/Silvrake/OrbNet/archive/refs/heads/master.zip) · [构建指南](BUILD.md)
 
-**[Windows x64 安装包与 SHA-256 校验文件](https://github.com/Silvrake/OrbNet/releases/tag/v2.2.12-importfix)** · 安装包未签名。macOS 和 Android 当前在 GitHub 提供源码。
+**[Windows x64 安装包与 SHA-256 校验文件](https://github.com/Silvrake/OrbNet/releases/tag/v2.2.12-importfix)** · 安装包未签名。各平台发布页均附 SHA-256 校验文件。
 
 | 平台 | 版本与安装包 | 使用提示 |
 | --- | --- | --- |
 | Windows x64 | [OrbNet-Setup-2.2.12-ImportFix-x64.exe](https://github.com/Silvrake/OrbNet/releases/download/v2.2.12-importfix/OrbNet-Setup-2.2.12-ImportFix-x64.exe) | 需要管理员权限。升级时组网和 Clash 会短暂中断。 |
-| macOS 13+ · Apple Silicon | `OrbNet-2.1.0-arm64.pkg` | 安装包未签名、未公证。仅提供 arm64 版本。 |
-| Android 8.0+ · ARM64 | 0.9.30-alpha (源码) | 单 APK，默认仅在应用内组网。[构建与使用说明](android/README.md) |
+| macOS 13+ · Apple Silicon | [macOS 2.2.9 · PKG](https://github.com/Silvrake/OrbNet/releases/tag/macos-v2.2.9) | 安装包未签名、未公证。仅提供 arm64 版本。 |
+| Android 8.0+ · ARM64 | [Android 0.9.30 Alpha · APK](https://github.com/Silvrake/OrbNet/releases/tag/android-v0.9.30-alpha) | 单 APK，默认仅在应用内组网。[构建与使用说明](android/README.md) |
 
 Android 0.9.22 的播放器支持 HLS 直播、点播、清晰度选择与授权 AES-128 分片。点播可选 0.5×、0.75×、1×、1.25×、1.5×、2×。系统解码失败后自动尝试精简 FFmpeg，也可手动切换。直播和投屏不提供倍速控制。FTP 目录与媒体库共用缩略图缓存。
 
