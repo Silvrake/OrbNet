@@ -57,17 +57,19 @@
 
 [安全报告](SECURITY.md) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码包范围](SOURCE_SNAPSHOT.md)
 
-**版本说明**　Windows 2.2.12 面向组网成员发布。Android 源码版本为 0.9.30-alpha（versionCode 61），下方公开下载链接指向较早版本。
+**版本说明**　Windows 2.2.12 面向组网成员发布。Android 源码版本为 0.9.30-alpha（versionCode 61）。
 
 ## 下载与升级
 
-组网下载站提供 Windows 2.2.12。**[历史桌面版 v2.1.0 和校验文件](https://gitee.com/wdsawd/orbnet/releases/tag/v2.1.0)**
+[下载源码 ZIP](https://github.com/Silvrake/OrbNet/archive/refs/heads/master.zip) · [构建指南](BUILD.md)
+
+GitHub 当前仅提供源码。Windows 安装包由组网下载站向成员单独提供。
 
 | 平台 | 版本与安装包 | 使用提示 |
 | --- | --- | --- |
 | Windows x64 | `OrbNet-Setup-2.2.12-x64.exe` | 需要管理员权限。升级时组网和 Clash 会短暂中断。 |
 | macOS 13+ · Apple Silicon | `OrbNet-2.1.0-arm64.pkg` | 安装包未签名、未公证。仅提供 arm64 版本。 |
-| Android 8.0+ · ARM64 | [0.9.22 alpha APK 与 SHA-256](https://gitee.com/wdsawd/orbnet/releases/tag/android-v0.9.22-alpha) | 单 APK，默认仅在应用内组网。[构建与使用说明](android/README.md) |
+| Android 8.0+ · ARM64 | 0.9.30-alpha (源码) | 单 APK，默认仅在应用内组网。[构建与使用说明](android/README.md) |
 
 Android 0.9.22 的播放器支持 HLS 直播、点播、清晰度选择与授权 AES-128 分片。点播可选 0.5×、0.75×、1×、1.25×、1.5×、2×。系统解码失败后自动尝试精简 FFmpeg，也可手动切换。直播和投屏不提供倍速控制。FTP 目录与媒体库共用缩略图缓存。
 
@@ -346,7 +348,7 @@ HTTPS 静态站点 ── 页面、脚本和图标 ──→ 浏览器 PWA
 
 ### 安装、配对与授权
 
-- 前端源码随 Gitee 仓库维护，计划从固定提交构建 HTTPS 静态站点。优先试用 EdgeOne Pages CLI，Cloudflare Pages 备选。用 Web App Manifest 提供安装信息，在 iPhone 上可尝试“添加到主屏幕”。Service Worker 只缓存带版本的应用外壳，发现新版后提示刷新，传输结束再切换并清理旧缓存。离线只能打开界面。
+- 前端源码随项目仓库维护，计划从固定提交构建 HTTPS 静态站点。优先试用 EdgeOne Pages CLI，Cloudflare Pages 备选。用 Web App Manifest 提供安装信息，在 iPhone 上可尝试“添加到主屏幕”。Service Worker 只缓存带版本的应用外壳，发现新版后提示刷新，传输结束再切换并清理旧缓存。离线只能打开界面。
 - 网关默认关闭。首次使用由桌面生成一次性限时二维码，手机扫码后双方核对设备和指纹，桌面确认并绑定设备公钥。重连时双方校验签名挑战，将 SDP 中的 DTLS 指纹与本次会话、已配对身份绑定。静态页面和构建产物不得包含私钥、FTP 凭据或长期访问令牌。
 - 网关签发绑定设备、目标节点、服务、目录及操作的短期授权，逐请求校验，默认只读。到期须重新授权，撤销时断开相关会话并拒绝旧令牌。网关只接受白名单资源标识，检查规范化路径，禁止目录越界、任意内网地址或端口访问及公开代理。
 

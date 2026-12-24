@@ -57,17 +57,19 @@ Use the same address for remote desktop or a self-hosted website. OrbNet tries e
 
 [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Source snapshot](SOURCE_SNAPSHOT.md)
 
-**Versions**　Windows 2.2.12 is available to mesh members. Android source is at 0.9.30-alpha (versionCode 61). Public downloads below cover earlier releases.
+**Versions**　Windows 2.2.12 is available to mesh members. Android source is at 0.9.30-alpha (versionCode 61).
 
 ## Downloads and upgrades
 
-Windows 2.2.12 is on the mesh download server. **[Archived desktop v2.1.0 and checksums](https://gitee.com/wdsawd/orbnet/releases/tag/v2.1.0)**
+[Download source ZIP](https://github.com/Silvrake/OrbNet/archive/refs/heads/master.zip) · [Build guide](BUILD.md)
+
+GitHub currently hosts source code only. The Windows installer is distributed separately to mesh members.
 
 | Platform | Release | Notes |
 | --- | --- | --- |
 | Windows x64 | `OrbNet-Setup-2.2.12-x64.exe` | Administrator privileges required. Mesh and Clash connections briefly stop during upgrades. |
 | macOS 13+ · Apple Silicon | `OrbNet-2.1.0-arm64.pkg` | Unsigned, unnotarized installer. Arm64 only. |
-| Android 8.0+ · ARM64 | [0.9.22 alpha APK and SHA-256](https://gitee.com/wdsawd/orbnet/releases/tag/android-v0.9.22-alpha) | Single APK with in-app networking by default. [Android guide](android/README.md) |
+| Android 8.0+ · ARM64 | 0.9.30-alpha (source) | Single APK with in-app networking by default. [Android guide](android/README.md) |
 
 Android 0.9.22 plays live and on-demand HLS, offers quality selection and supports authorized AES-128 segments. On-demand speeds are 0.5×, 0.75×, 1×, 1.25×, 1.5× and 2×. A compact FFmpeg build takes over if system decoding fails. You can also switch manually. Live streams and casting have no speed controls. FTP folders and the media library share a thumbnail cache.
 
@@ -334,7 +336,7 @@ Traffic     PWA ←── WebRTC DataChannel ──→ gateway ──┬─ allo
 
 ### Installation, pairing and authorization
 
-- Keep frontend source in the Gitee repository and deploy a fixed commit to a static HTTPS site. Evaluate EdgeOne Pages CLI first and Cloudflare Pages as an alternative. Use a Web App Manifest for installation and test Add to Home Screen on iPhone. Cache only the versioned app shell in the service worker. Prompt for updates, wait for transfers to finish, then switch versions and discard stale caches. Only the interface opens offline.
+- Keep frontend source in this repository and deploy a fixed commit to a static HTTPS site. Evaluate EdgeOne Pages CLI first and Cloudflare Pages as an alternative. Use a Web App Manifest for installation and test Add to Home Screen on iPhone. Cache only the versioned app shell in the service worker. Prompt for updates, wait for transfers to finish, then switch versions and discard stale caches. Only the interface opens offline.
 - Leave the gateway off by default. Have the desktop generate a short-lived single-use QR code. After scanning, verify device names and fingerprints on both ends and confirm on the desktop to bind the device public key. On reconnect, verify signed challenges and bind the SDP DTLS fingerprint to the current session and paired identity. Keep private keys, FTP credentials and long-lived tokens out of static files and builds.
 - Issue short-lived grants scoped to device, destination, service, directory and operation. Check every request and default to read-only. Require renewed permission after expiry and terminate sessions on revocation. Accept only allowlisted resource IDs and normalized paths. Prevent directory traversal, arbitrary internal destinations and open proxy use.
 
